@@ -105,6 +105,20 @@ const getMyBookings = async (req, res) => {
   }
 };
 
+const getTechnicianBookings = async (req, res) => {
+  try {
+    const query = { technicianEmail: req.user.email };
+    if (req.query.status && req.query.status.trim() !== '' && req.query.status !== 'All') {
+      query.status = req.query.status.trim();
+    }
+
+    const bookings = await Booking.find(query).sort({ createdAt: -1 });
+    return res.status(200).json({ success: true, count: bookings.length, bookings });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to fetch technician bookings' });
+  }
+};
+
 const getBookingById = async (req, res) => {
   try {
     const booking = await Booking.findById(req.params.id);
@@ -126,8 +140,106 @@ const getBookingById = async (req, res) => {
   }
 };
 
+const cancelBooking = async (req, res) => {
+  try {
+    const booking = await Booking.findById(req.params.id);
+    if (!booking) {
+      return res.status(404).json({ error: 'Booking not found' });
+    }
+
+    if (booking.customerEmail !== req.user.email) {
+      return res.status(403).json({ error: 'Forbidden: You do not own this booking' });
+    }
+
+    if (booking.status !== 'requested') {
+      return res.status(400).json({
+        error: `Booking can only be cancelled while in requested status. Current status: ${booking.status}`
+      });
+    }
+
+    booking.status = 'cancelled';
+    booking.statusHistory.push({
+      status: 'cancelled',
+      changedAt: new Date(),
+      changedBy: req.user.email
+    });
+
+    await booking.save();
+
+    return res.status(200).json({
+      success: true,
+      message: 'Booking cancelled successfully',
+      booking
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to cancel booking' });
+  }
+};
+
+const updateBookingStatus = async (req, res) => {
+  try {
+    const { status: nextStatus, finalAmount } = req.body;
+
+    if (!nextStatus) {
+      return res.status(400).json({ error: 'Target status is required' });
+    }
+
+    const booking = await Booking.findById(req.params.id);
+    if (!booking) {
+      return res.status(404).json({ error: 'Booking not found' });
+    }
+
+    if (booking.technicianEmail !== req.user.email) {
+      return res.status(403).json({ error: 'Forbidden: You are not assigned to this job' });
+    }
+
+    const currentStatus = booking.status;
+    let isValidTransition = false;
+
+    if (currentStatus === 'requested' && (nextStatus === 'accepted' || nextStatus === 'rejected')) {
+      isValidTransition = true;
+    } else if (currentStatus === 'accepted' && nextStatus === 'in-progress') {
+      isValidTransition = true;
+    } else if (currentStatus === 'in-progress' && nextStatus === 'completed') {
+      if (finalAmount === undefined || Number(finalAmount) <= 0) {
+        return res.status(400).json({
+          error: 'A positive final amount is required when completing a job'
+        });
+      }
+      booking.finalAmount = Number(finalAmount);
+      isValidTransition = true;
+    }
+
+    if (!isValidTransition) {
+      return res.status(400).json({
+        error: `Invalid status transition from "${currentStatus}" to "${nextStatus}"`
+      });
+    }
+
+    booking.status = nextStatus;
+    booking.statusHistory.push({
+      status: nextStatus,
+      changedAt: new Date(),
+      changedBy: req.user.email
+    });
+
+    await booking.save();
+
+    return res.status(200).json({
+      success: true,
+      message: `Job status updated to ${nextStatus}`,
+      booking
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to update job status' });
+  }
+};
+
 module.exports = {
   createBooking,
   getMyBookings,
-  getBookingById
+  getTechnicianBookings,
+  getBookingById,
+  cancelBooking,
+  updateBookingStatus
 };
