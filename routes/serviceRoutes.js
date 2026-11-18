@@ -1,0 +1,23 @@
+const express = require('express');
+const {
+  getFeaturedServices,
+  getServiceById,
+  createService,
+  updateService,
+  toggleServiceAvailability,
+  deleteService,
+  getMyServices
+} = require('../controllers/serviceController');
+const { verifyToken, verifyTechnician } = require('../middlewares/auth');
+
+const router = express.Router();
+
+router.get('/featured', getFeaturedServices);
+router.get('/my', verifyToken, verifyTechnician, getMyServices);
+router.get('/:id', getServiceById);
+router.post('/', verifyToken, verifyTechnician, createService);
+router.patch('/:id', verifyToken, verifyTechnician, updateService);
+router.patch('/:id/availability', verifyToken, verifyTechnician, toggleServiceAvailability);
+router.delete('/:id', verifyToken, verifyTechnician, deleteService);
+
+module.exports = router;
