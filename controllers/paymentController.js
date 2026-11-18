@@ -168,6 +168,74 @@ const verifyPayment = async (req, res) => {
   }
 };
 
+const handleWebhook = async (req, res) => {
+  let event = req.body;
+  const signature = req.headers['stripe-signature'];
+  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+
+  if (signature && webhookSecret && !webhookSecret.startsWith('whsec_mock')) {
+    try {
+      const stripe = getStripeInstance();
+      event = stripe.webhooks.constructEvent(req.body, signature, webhookSecret);
+    } catch (err) {
+      return res.status(400).json({ error: `Webhook signature verification failed: ${err.message}` });
+    }
+  }
+
+  if (typeof event === 'string') {
+    try {
+      event = JSON.parse(event);
+    } catch {
+      return res.status(400).json({ error: 'Invalid webhook payload JSON' });
+    }
+  }
+
+  if (event.type === 'checkout.session.completed') {
+    const session = event.data.object;
+    const sessionId = session.id;
+
+    try {
+      const existingPayment = await Payment.findOne({ stripeSessionId: sessionId });
+      if (existingPayment) {
+        return res.status(200).json({ received: true, alreadyProcessed: true });
+      }
+
+      const bookingId = session.metadata?.bookingId;
+      if (bookingId && mongoose.Types.ObjectId.isValid(bookingId)) {
+        const booking = await Booking.findById(bookingId);
+        if (booking && booking.paymentStatus !== 'paid') {
+          await Payment.create({
+            bookingId: booking._id,
+            serviceTitle: booking.serviceTitle,
+            customerName: booking.customerName,
+            customerEmail: booking.customerEmail,
+            technicianName: booking.technicianName,
+            technicianEmail: booking.technicianEmail,
+            amount: booking.finalAmount,
+            currency: session.currency || 'usd',
+            transactionId: session.payment_intent || `pi_${sessionId}`,
+            stripeSessionId: sessionId,
+            paymentStatus: 'paid',
+            paidAt: new Date()
+          });
+
+          booking.paymentStatus = 'paid';
+          booking.statusHistory.push({
+            status: 'paid',
+            changedAt: new Date(),
+            changedBy: 'stripe_webhook'
+          });
+          await booking.save();
+        }
+      }
+    } catch (err) {
+      return res.status(500).json({ error: err.message || 'Webhook processing failed' });
+    }
+  }
+
+  return res.status(200).json({ received: true });
+};
+
 const getMyPayments = async (req, res) => {
   try {
     const payments = await Payment.find({ customerEmail: req.user.email }).sort({ paidAt: -1 });
@@ -180,5 +248,6 @@ const getMyPayments = async (req, res) => {
 module.exports = {
   createCheckoutSession,
   verifyPayment,
+  handleWebhook,
   getMyPayments
 };
