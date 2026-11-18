@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
 const dotenv = require('dotenv');
+const connectDB = require('./config/db');
 
 dotenv.config();
 
@@ -47,8 +48,10 @@ app.use((err, req, res, next) => {
 });
 
 if (process.env.NODE_ENV !== 'test') {
-  app.listen(PORT, () => {
-    process.stdout.write(`FixMate API server running on port ${PORT}\n`);
+  connectDB().then(() => {
+    app.listen(PORT, () => {
+      process.stdout.write(`FixMate API server running on port ${PORT}\n`);
+    });
   });
 }
 
