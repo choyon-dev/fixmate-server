@@ -134,9 +134,136 @@ const moderateService = async (req, res) => {
   }
 };
 
+const getAdminStats = async (req, res) => {
+  try {
+    const [
+      totalUsers,
+      totalTechnicians,
+      totalCustomers,
+      pendingServices,
+      totalServices,
+      totalBookings,
+      revenueResult
+    ] = await Promise.all([
+      User.countDocuments(),
+      User.countDocuments({ role: 'technician' }),
+      User.countDocuments({ role: 'customer' }),
+      Service.countDocuments({ approvalStatus: 'pending' }),
+      Service.countDocuments(),
+      Booking.countDocuments(),
+      Payment.aggregate([{ $group: { _id: null, total: { $sum: '$amount' } } }])
+    ]);
+
+    const totalRevenue = revenueResult.length > 0 ? revenueResult[0].total : 0;
+
+    return res.status(200).json({
+      success: true,
+      stats: {
+        totalUsers,
+        totalTechnicians,
+        totalCustomers,
+        pendingServices,
+        totalServices,
+        totalBookings,
+        totalRevenue
+      }
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to fetch admin statistics' });
+  }
+};
+
+const getAllBookingsForAdmin = async (req, res) => {
+  try {
+    const { status, search, page = 1, limit = 10 } = req.query;
+
+    const query = {};
+    if (status && status !== 'all' && status !== 'All') {
+      query.status = status;
+    }
+
+    if (search && search.trim() !== '') {
+      const searchRegex = new RegExp(search.trim(), 'i');
+      query.$or = [
+        { serviceTitle: searchRegex },
+        { customerName: searchRegex },
+        { customerEmail: searchRegex },
+        { technicianName: searchRegex },
+        { technicianEmail: searchRegex }
+      ];
+    }
+
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const limitNum = Math.max(1, parseInt(limit, 10) || 10);
+    const skip = (pageNum - 1) * limitNum;
+
+    const total = await Booking.countDocuments(query);
+    const bookings = await Booking.find(query)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limitNum);
+
+    return res.status(200).json({
+      success: true,
+      count: bookings.length,
+      total,
+      totalPages: Math.ceil(total / limitNum) || 1,
+      currentPage: pageNum,
+      bookings
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to fetch all bookings for admin' });
+  }
+};
+
+const getAllPaymentsForAdmin = async (req, res) => {
+  try {
+    const { search, page = 1, limit = 10 } = req.query;
+
+    const query = {};
+    if (search && search.trim() !== '') {
+      const searchRegex = new RegExp(search.trim(), 'i');
+      query.$or = [
+        { serviceTitle: searchRegex },
+        { customerName: searchRegex },
+        { customerEmail: searchRegex },
+        { technicianName: searchRegex },
+        { transactionId: searchRegex }
+      ];
+    }
+
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const limitNum = Math.max(1, parseInt(limit, 10) || 10);
+    const skip = (pageNum - 1) * limitNum;
+
+    const [total, payments, revenueResult] = await Promise.all([
+      Payment.countDocuments(query),
+      Payment.find(query).sort({ paidAt: -1 }).skip(skip).limit(limitNum),
+      Payment.aggregate([{ $group: { _id: null, total: { $sum: '$amount' } } }])
+    ]);
+
+    const totalRevenue = revenueResult.length > 0 ? revenueResult[0].total : 0;
+
+    return res.status(200).json({
+      success: true,
+      count: payments.length,
+      total,
+      totalRevenue,
+      totalPages: Math.ceil(total / limitNum) || 1,
+      currentPage: pageNum,
+      payments
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to fetch all payments for admin' });
+  }
+};
+
 module.exports = {
   getUsers,
   updateUserRole,
   getAllServicesForAdmin,
-  moderateService
+  moderateService,
+  getAdminStats,
+  getAllBookingsForAdmin,
+  getAllPaymentsForAdmin
 };
