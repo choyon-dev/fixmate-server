@@ -1,5 +1,64 @@
 const Service = require('../models/Service');
 
+const getAllServices = async (req, res) => {
+  try {
+    const { search, category, serviceMode, sort, page = 1, limit = 9 } = req.query;
+
+    const query = {
+      approvalStatus: 'approved',
+      isAvailable: true
+    };
+
+    if (search && search.trim() !== '') {
+      const searchRegex = new RegExp(search.trim(), 'i');
+      query.$or = [
+        { title: searchRegex },
+        { category: searchRegex },
+        { serviceArea: searchRegex },
+        { description: searchRegex }
+      ];
+    }
+
+    if (category && category.trim() !== '' && category !== 'All') {
+      query.category = category.trim();
+    }
+
+    if (serviceMode && serviceMode.trim() !== '' && serviceMode !== 'All') {
+      query.serviceMode = serviceMode.trim();
+    }
+
+    let sortOptions = { createdAt: -1 };
+    if (sort === 'price_asc') {
+      sortOptions = { basePrice: 1 };
+    } else if (sort === 'price_desc') {
+      sortOptions = { basePrice: -1 };
+    } else if (sort === 'newest') {
+      sortOptions = { createdAt: -1 };
+    }
+
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const limitNum = Math.max(1, parseInt(limit, 10) || 9);
+    const skip = (pageNum - 1) * limitNum;
+
+    const total = await Service.countDocuments(query);
+    const services = await Service.find(query)
+      .sort(sortOptions)
+      .skip(skip)
+      .limit(limitNum);
+
+    return res.status(200).json({
+      success: true,
+      count: services.length,
+      total,
+      totalPages: Math.ceil(total / limitNum) || 1,
+      currentPage: pageNum,
+      services
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to query services' });
+  }
+};
+
 const getFeaturedServices = async (req, res) => {
   try {
     const services = await Service.find({
@@ -184,6 +243,7 @@ const getMyServices = async (req, res) => {
 };
 
 module.exports = {
+  getAllServices,
   getFeaturedServices,
   getServiceById,
   createService,

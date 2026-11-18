@@ -1,5 +1,6 @@
 const express = require('express');
 const {
+  getAllServices,
   getFeaturedServices,
   getServiceById,
   createService,
@@ -12,6 +13,7 @@ const { verifyToken, verifyTechnician } = require('../middlewares/auth');
 
 const router = express.Router();
 
+router.get('/', getAllServices);
 router.get('/featured', getFeaturedServices);
 router.get('/my', verifyToken, verifyTechnician, getMyServices);
 router.get('/:id', getServiceById);
