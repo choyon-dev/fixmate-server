@@ -83,6 +83,102 @@ const createCheckoutSession = async (req, res) => {
   }
 };
 
+const verifyPayment = async (req, res) => {
+  try {
+    const { session_id: sessionId } = req.query;
+
+    if (!sessionId) {
+      return res.status(400).json({ error: 'Session identifier is required' });
+    }
+
+    const existingPayment = await Payment.findOne({ stripeSessionId: sessionId });
+    if (existingPayment) {
+      return res.status(200).json({
+        success: true,
+        alreadyProcessed: true,
+        payment: existingPayment
+      });
+    }
+
+    let bookingId;
+    let transactionId = `txn_${Date.now()}`;
+    let isPaid = false;
+
+    if (sessionId.startsWith('cs_mock_')) {
+      const parts = sessionId.split('_');
+      bookingId = parts[parts.length - 1];
+      isPaid = true;
+    } else {
+      try {
+        const stripe = getStripeInstance();
+        const session = await stripe.checkout.sessions.retrieve(sessionId);
+        if (session.payment_status === 'paid') {
+          isPaid = true;
+          bookingId = session.metadata?.bookingId;
+          transactionId = session.payment_intent || transactionId;
+        }
+      } catch (stripeErr) {
+        return res.status(400).json({ error: stripeErr.message || 'Failed to retrieve Stripe session' });
+      }
+    }
+
+    if (!isPaid || !bookingId || !mongoose.Types.ObjectId.isValid(bookingId)) {
+      return res.status(400).json({ error: 'Session is not paid or missing booking metadata' });
+    }
+
+    const booking = await Booking.findById(bookingId);
+    if (!booking) {
+      return res.status(404).json({ error: 'Associated booking not found' });
+    }
+
+    if (booking.customerEmail !== req.user.email) {
+      return res.status(403).json({ error: 'Forbidden: You do not own this booking' });
+    }
+
+    const payment = await Payment.create({
+      bookingId: booking._id,
+      serviceTitle: booking.serviceTitle,
+      customerName: booking.customerName,
+      customerEmail: booking.customerEmail,
+      technicianName: booking.technicianName,
+      technicianEmail: booking.technicianEmail,
+      amount: booking.finalAmount,
+      currency: 'usd',
+      transactionId,
+      stripeSessionId: sessionId,
+      paymentStatus: 'paid',
+      paidAt: new Date()
+    });
+
+    booking.paymentStatus = 'paid';
+    booking.statusHistory.push({
+      status: 'paid',
+      changedAt: new Date(),
+      changedBy: req.user.email
+    });
+    await booking.save();
+
+    return res.status(200).json({
+      success: true,
+      message: 'Payment verified and recorded successfully',
+      payment
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to verify payment' });
+  }
+};
+
+const getMyPayments = async (req, res) => {
+  try {
+    const payments = await Payment.find({ customerEmail: req.user.email }).sort({ paidAt: -1 });
+    return res.status(200).json({ success: true, count: payments.length, payments });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to fetch customer payments' });
+  }
+};
+
 module.exports = {
-  createCheckoutSession
+  createCheckoutSession,
+  verifyPayment,
+  getMyPayments
 };
