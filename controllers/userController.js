@@ -1,0 +1,79 @@
+const User = require('../models/User');
+
+const getProfile = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id).select('-password');
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    return res.status(200).json({
+      success: true,
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        image: user.image,
+        phone: user.phone,
+        area: user.area,
+        bio: user.bio,
+        createdAt: user.createdAt
+      }
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to fetch user profile' });
+  }
+};
+
+const updateProfile = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const { name, phone, area, bio, image } = req.body;
+
+    if (name !== undefined && name.trim() !== '') {
+      user.name = name.trim();
+    }
+    if (phone !== undefined) {
+      user.phone = phone.trim();
+    }
+    if (area !== undefined) {
+      user.area = area.trim();
+    }
+    if (bio !== undefined) {
+      user.bio = bio.trim();
+    }
+    if (image !== undefined && image.trim() !== '') {
+      user.image = image.trim();
+    }
+
+    await user.save();
+
+    return res.status(200).json({
+      success: true,
+      message: 'Profile updated successfully',
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        image: user.image,
+        phone: user.phone,
+        area: user.area,
+        bio: user.bio,
+        createdAt: user.createdAt
+      }
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to update user profile' });
+  }
+};
+
+module.exports = {
+  getProfile,
+  updateProfile
+};
