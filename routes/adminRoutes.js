@@ -14,7 +14,7 @@ const router = express.Router();
 
 router.use(verifyToken, verifyAdmin);
 
-router.get('/stats', getAdminStats);
+router.get(['/stats', '/analytics'], getAdminStats);
 router.get('/users', getUsers);
 router.patch('/users/:id/role', updateUserRole);
 router.get('/services', getAllServicesForAdmin);

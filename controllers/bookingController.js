@@ -4,13 +4,11 @@ const Service = require('../models/Service');
 
 const createBooking = async (req, res) => {
   try {
-    const {
-      serviceId,
-      customerPhone,
-      address,
-      preferredDate,
-      problemDescription
-    } = req.body;
+    const serviceId = req.body.serviceId;
+    const customerPhone = req.body.customerPhone || req.body.phone;
+    const address = req.body.address || req.body.serviceAddress;
+    const preferredDate = req.body.preferredDate || req.body.bookingDate;
+    const problemDescription = req.body.problemDescription || req.body.issueDescription;
 
     if (!serviceId || !customerPhone || !address || !preferredDate || !problemDescription) {
       return res.status(400).json({ error: 'All booking fields are required' });

@@ -85,7 +85,7 @@ const createCheckoutSession = async (req, res) => {
 
 const verifyPayment = async (req, res) => {
   try {
-    const { session_id: sessionId } = req.query;
+    const sessionId = req.query.session_id || req.query.sessionId || req.body?.sessionId || req.body?.session_id;
 
     if (!sessionId) {
       return res.status(400).json({ error: 'Session identifier is required' });

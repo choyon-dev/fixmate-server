@@ -58,9 +58,9 @@ const getAllServices = async (req, res) => {
     }
 
     let sortOptions = { createdAt: -1 };
-    if (sort === 'price_asc') {
+    if (sort === 'price_asc' || sort === 'price-asc' || req.query.sortBy === 'price-asc' || req.query.sortBy === 'price_asc') {
       sortOptions = { basePrice: 1 };
-    } else if (sort === 'price_desc') {
+    } else if (sort === 'price_desc' || sort === 'price-desc' || req.query.sortBy === 'price-desc' || req.query.sortBy === 'price_desc') {
       sortOptions = { basePrice: -1 };
     } else if (sort === 'newest') {
       sortOptions = { createdAt: -1 };
