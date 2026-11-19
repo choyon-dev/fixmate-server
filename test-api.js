@@ -33,8 +33,8 @@ const runSuite = async () => {
   let server;
   try {
     await mongoose.connect(process.env.MONGODB_URI);
-    server = app.listen(5014);
-    const host = 'http://localhost:5014';
+    server = app.listen(5017);
+    const host = 'http://localhost:5017';
 
     process.stdout.write('====================================================\n');
     process.stdout.write('FIXMATE UNIFIED BACKEND INTEGRATION TEST SUITE\n');
@@ -256,6 +256,24 @@ const runSuite = async () => {
     if (!idempData.alreadyProcessed) throw new Error('Payment verification duplicate not caught');
     process.stdout.write('15. Challenge 4 — Payment Verification & Idempotency: PASSED\n');
 
+    const resSubmitReview = await fetch(`${host}/api/bookings/${testBookingId}/review`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: custCookie
+      },
+      body: JSON.stringify({ rating: 5, comment: 'Excellent electrical diagnostic and quick fix.' })
+    });
+    if (resSubmitReview.status !== 200) throw new Error('Review submission failed');
+
+    const resServiceReviews = await fetch(`${host}/api/services/${electricalService._id}/reviews`);
+    if (resServiceReviews.status !== 200) throw new Error('Service reviews fetch failed');
+    const srvRevData = await resServiceReviews.json();
+    if (srvRevData.totalReviews < 1 || srvRevData.averageRating !== 5) {
+      throw new Error('Service reviews calculation incorrect');
+    }
+    process.stdout.write('16. Customer Review Submission & Aggregate Ratings: PASSED\n');
+
     const resAdminStats = await fetch(`${host}/api/admin/stats`, {
       headers: { Cookie: adminCookie }
     });
@@ -273,7 +291,7 @@ const runSuite = async () => {
       body: JSON.stringify({ role: 'customer' })
     });
     if (resSelfDemote.status !== 400) throw new Error('Admin self-demotion was not blocked');
-    process.stdout.write('16. Admin Analytics & Self-Demotion Safety: PASSED\n');
+    process.stdout.write('17. Admin Analytics & Self-Demotion Safety: PASSED\n');
 
     const resProfile = await fetch(`${host}/api/users/profile`, {
       method: 'PATCH',
@@ -293,14 +311,14 @@ const runSuite = async () => {
     if (profData.user.role === 'admin' || profData.user.email === 'hacked@fixmate.io') {
       throw new Error('Immutable profile fields were modified');
     }
-    process.stdout.write('17. User Profile Protection & State Update: PASSED\n');
+    process.stdout.write('18. User Profile Protection & State Update: PASSED\n');
 
     await Payment.deleteOne({ stripeSessionId: testSessionId });
     await Booking.deleteOne({ _id: testBookingId });
-    process.stdout.write('18. Test Clean Up: PASSED\n');
+    process.stdout.write('19. Test Clean Up: PASSED\n');
 
     process.stdout.write('====================================================\n');
-    process.stdout.write('ALL 18 INTEGRATION TEST SUITES PASSED (100% SUCCESS)\n');
+    process.stdout.write('ALL 19 INTEGRATION TEST SUITES PASSED (100% SUCCESS)\n');
     process.stdout.write('====================================================\n');
 
     server.close();
