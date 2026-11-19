@@ -1,4 +1,34 @@
+const mongoose = require('mongoose');
 const Service = require('../models/Service');
+const Booking = require('../models/Booking');
+const { verifyToken: decodeJwt } = require('../utils/jwt');
+
+const getServiceRatingStats = async (serviceId) => {
+  const result = await Booking.aggregate([
+    {
+      $match: {
+        serviceId: new mongoose.Types.ObjectId(serviceId),
+        paymentStatus: 'paid',
+        'review.rating': { $exists: true, $ne: null }
+      }
+    },
+    {
+      $group: {
+        _id: '$serviceId',
+        averageRating: { $avg: '$review.rating' },
+        reviewCount: { $sum: 1 }
+      }
+    }
+  ]);
+
+  if (result.length > 0) {
+    return {
+      averageRating: Number(result[0].averageRating.toFixed(1)),
+      reviewCount: result[0].reviewCount
+    };
+  }
+  return { averageRating: 0, reviewCount: 0 };
+};
 
 const getAllServices = async (req, res) => {
   try {
@@ -41,10 +71,22 @@ const getAllServices = async (req, res) => {
     const skip = (pageNum - 1) * limitNum;
 
     const total = await Service.countDocuments(query);
-    const services = await Service.find(query)
+    const rawServices = await Service.find(query)
       .sort(sortOptions)
       .skip(skip)
-      .limit(limitNum);
+      .limit(limitNum)
+      .lean();
+
+    const services = await Promise.all(
+      rawServices.map(async (service) => {
+        const stats = await getServiceRatingStats(service._id);
+        return {
+          ...service,
+          averageRating: stats.averageRating,
+          reviewCount: stats.reviewCount
+        };
+      })
+    );
 
     return res.status(200).json({
       success: true,
@@ -61,12 +103,24 @@ const getAllServices = async (req, res) => {
 
 const getFeaturedServices = async (req, res) => {
   try {
-    const services = await Service.find({
+    const rawServices = await Service.find({
       approvalStatus: 'approved',
       isAvailable: true
     })
       .sort({ createdAt: -1 })
-      .limit(6);
+      .limit(6)
+      .lean();
+
+    const services = await Promise.all(
+      rawServices.map(async (service) => {
+        const stats = await getServiceRatingStats(service._id);
+        return {
+          ...service,
+          averageRating: stats.averageRating,
+          reviewCount: stats.reviewCount
+        };
+      })
+    );
 
     return res.status(200).json({ success: true, count: services.length, services });
   } catch (err) {
@@ -76,7 +130,11 @@ const getFeaturedServices = async (req, res) => {
 
 const getServiceById = async (req, res) => {
   try {
-    const service = await Service.findById(req.params.id);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ error: 'Service not found' });
+    }
+
+    const service = await Service.findById(req.params.id).lean();
     if (!service) {
       return res.status(404).json({ error: 'Service not found' });
     }
@@ -86,11 +144,71 @@ const getServiceById = async (req, res) => {
       if (!token) {
         return res.status(404).json({ error: 'Service not found' });
       }
+
+      try {
+        const user = decodeJwt(token);
+        const isOwner = user && user.email === service.technicianEmail;
+        const isAdmin = user && user.role === 'admin';
+        if (!isOwner && !isAdmin) {
+          return res.status(404).json({ error: 'Service not found' });
+        }
+      } catch {
+        return res.status(404).json({ error: 'Service not found' });
+      }
     }
 
-    return res.status(200).json({ success: true, service });
+    const stats = await getServiceRatingStats(service._id);
+
+    return res.status(200).json({
+      success: true,
+      service: {
+        ...service,
+        averageRating: stats.averageRating,
+        reviewCount: stats.reviewCount
+      }
+    });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to fetch service' });
+  }
+};
+
+const getServiceReviews = async (req, res) => {
+  try {
+    const serviceId = req.params.id;
+    if (!mongoose.Types.ObjectId.isValid(serviceId)) {
+      return res.status(400).json({ error: 'Invalid service identifier' });
+    }
+
+    const bookings = await Booking.find({
+      serviceId,
+      paymentStatus: 'paid',
+      'review.rating': { $exists: true, $ne: null }
+    })
+      .select('customerName customerEmail review createdAt')
+      .sort({ 'review.createdAt': -1 });
+
+    const reviews = bookings.map((b) => ({
+      customerName: b.customerName,
+      rating: b.review.rating,
+      comment: b.review.comment,
+      createdAt: b.review.createdAt
+    }));
+
+    const totalReviews = reviews.length;
+    const averageRating =
+      totalReviews > 0
+        ? Number((reviews.reduce((acc, r) => acc + r.rating, 0) / totalReviews).toFixed(1))
+        : 0;
+
+    return res.status(200).json({
+      success: true,
+      serviceId,
+      totalReviews,
+      averageRating,
+      reviews
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to fetch service reviews' });
   }
 };
 
@@ -246,6 +364,7 @@ module.exports = {
   getAllServices,
   getFeaturedServices,
   getServiceById,
+  getServiceReviews,
   createService,
   updateService,
   toggleServiceAvailability,

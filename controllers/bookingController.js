@@ -235,11 +235,51 @@ const updateBookingStatus = async (req, res) => {
   }
 };
 
+const submitReview = async (req, res) => {
+  try {
+    const { rating, comment } = req.body;
+
+    if (rating === undefined || Number(rating) < 1 || Number(rating) > 5) {
+      return res.status(400).json({ error: 'Rating must be an integer between 1 and 5' });
+    }
+
+    const booking = await Booking.findById(req.params.id);
+    if (!booking) {
+      return res.status(404).json({ error: 'Booking not found' });
+    }
+
+    if (booking.customerEmail !== req.user.email) {
+      return res.status(403).json({ error: 'Forbidden: You do not own this booking' });
+    }
+
+    if (booking.paymentStatus !== 'paid') {
+      return res.status(400).json({ error: 'Reviews can only be submitted for paid bookings' });
+    }
+
+    booking.review = {
+      rating: Math.round(Number(rating)),
+      comment: comment ? String(comment).trim() : '',
+      createdAt: new Date()
+    };
+
+    await booking.save();
+
+    return res.status(200).json({
+      success: true,
+      message: 'Review submitted successfully',
+      review: booking.review
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to submit review' });
+  }
+};
+
 module.exports = {
   createBooking,
   getMyBookings,
   getTechnicianBookings,
   getBookingById,
   cancelBooking,
-  updateBookingStatus
+  updateBookingStatus,
+  submitReview
 };

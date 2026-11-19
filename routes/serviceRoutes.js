@@ -3,6 +3,7 @@ const {
   getAllServices,
   getFeaturedServices,
   getServiceById,
+  getServiceReviews,
   createService,
   updateService,
   toggleServiceAvailability,
@@ -17,6 +18,7 @@ router.get('/', getAllServices);
 router.get('/featured', getFeaturedServices);
 router.get('/my', verifyToken, verifyTechnician, getMyServices);
 router.get('/:id', getServiceById);
+router.get('/:id/reviews', getServiceReviews);
 router.post('/', verifyToken, verifyTechnician, createService);
 router.patch('/:id', verifyToken, verifyTechnician, updateService);
 router.patch('/:id/availability', verifyToken, verifyTechnician, toggleServiceAvailability);

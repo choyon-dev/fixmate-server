@@ -5,7 +5,8 @@ const {
   getTechnicianBookings,
   getBookingById,
   cancelBooking,
-  updateBookingStatus
+  updateBookingStatus,
+  submitReview
 } = require('../controllers/bookingController');
 const { verifyToken, verifyCustomer, verifyTechnician } = require('../middlewares/auth');
 
@@ -17,5 +18,6 @@ router.get('/technician', verifyToken, verifyTechnician, getTechnicianBookings);
 router.get('/:id', verifyToken, getBookingById);
 router.patch('/:id/cancel', verifyToken, verifyCustomer, cancelBooking);
 router.patch('/:id/status', verifyToken, verifyTechnician, updateBookingStatus);
+router.post('/:id/review', verifyToken, verifyCustomer, submitReview);
 
 module.exports = router;
