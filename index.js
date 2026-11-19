@@ -2,6 +2,10 @@ const express = require('express');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
 const dotenv = require('dotenv');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+const mongoose = require('mongoose');
+
 const connectDB = require('./config/db');
 const authRoutes = require('./routes/authRoutes');
 const serviceRoutes = require('./routes/serviceRoutes');
@@ -10,10 +14,21 @@ const paymentRoutes = require('./routes/paymentRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 const userRoutes = require('./routes/userRoutes');
 
+const User = require('./models/User');
+const Service = require('./models/Service');
+const Booking = require('./models/Booking');
+const Payment = require('./models/Payment');
+
 dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' }
+  })
+);
 
 const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:3000')
   .split(',')
@@ -39,6 +54,28 @@ app.use(
   })
 );
 
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => process.env.NODE_ENV === 'test',
+  message: { error: 'Too many requests from this IP, please try again after 15 minutes' }
+});
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => process.env.NODE_ENV === 'test',
+  message: { error: 'Too many authentication attempts, please try again after 15 minutes' }
+});
+
+app.use('/api', apiLimiter);
+app.use('/api/auth/login', authLimiter);
+app.use('/api/auth/register', authLimiter);
+
 app.use(express.json());
 app.use(cookieParser());
 
@@ -57,11 +94,60 @@ app.get('/', (req, res) => {
   });
 });
 
-app.get('/api/health', (req, res) => {
-  res.status(200).json({
-    status: 'healthy',
-    timestamp: new Date().toISOString()
-  });
+app.get('/api/health', async (req, res) => {
+  try {
+    const isDbConnected = mongoose.connection.readyState === 1;
+    let pingLatency = null;
+    if (isDbConnected && mongoose.connection.db) {
+      const startPing = Date.now();
+      await mongoose.connection.db.admin().ping();
+      pingLatency = Date.now() - startPing;
+    }
+
+    const uptimeSeconds = Math.floor(process.uptime());
+    const hours = Math.floor(uptimeSeconds / 3600);
+    const minutes = Math.floor((uptimeSeconds % 3600) / 60);
+    const seconds = uptimeSeconds % 60;
+    const uptimeFormatted = `${hours}h ${minutes}m ${seconds}s`;
+
+    const mem = process.memoryUsage();
+    const memory = {
+      rss: `${Math.round(mem.rss / 1024 / 1024)} MB`,
+      heapTotal: `${Math.round(mem.heapTotal / 1024 / 1024)} MB`,
+      heapUsed: `${Math.round(mem.heapUsed / 1024 / 1024)} MB`
+    };
+
+    let counts = { users: 0, services: 0, bookings: 0, payments: 0 };
+    if (isDbConnected) {
+      const [u, s, b, p] = await Promise.all([
+        User.countDocuments().catch(() => 0),
+        Service.countDocuments().catch(() => 0),
+        Booking.countDocuments().catch(() => 0),
+        Payment.countDocuments().catch(() => 0)
+      ]);
+      counts = { users: u, services: s, bookings: b, payments: p };
+    }
+
+    return res.status(200).json({
+      status: 'healthy',
+      timestamp: new Date().toISOString(),
+      uptime: uptimeFormatted,
+      uptimeSeconds,
+      database: {
+        status: isDbConnected ? 'connected' : 'disconnected',
+        pingMs: pingLatency
+      },
+      collections: counts,
+      memory,
+      environment: process.env.NODE_ENV || 'development',
+      nodeVersion: process.version
+    });
+  } catch (err) {
+    return res.status(500).json({
+      status: 'unhealthy',
+      error: err.message
+    });
+  }
 });
 
 app.use((req, res) => {

@@ -1,6 +1,8 @@
 const mongoose = require('mongoose');
 const Booking = require('../models/Booking');
 const Service = require('../models/Service');
+const Payment = require('../models/Payment');
+const PDFDocument = require('pdfkit');
 
 const createBooking = async (req, res) => {
   try {
@@ -272,6 +274,164 @@ const submitReview = async (req, res) => {
   }
 };
 
+const downloadInvoice = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ error: 'Invalid booking identifier' });
+    }
+
+    const booking = await Booking.findById(id);
+    if (!booking) {
+      return res.status(404).json({ error: 'Booking not found' });
+    }
+
+    const isCustomerOwner = booking.customerEmail === req.user.email;
+    const isAdmin = req.user.role === 'admin';
+
+    if (!isCustomerOwner && !isAdmin) {
+      return res.status(403).json({ error: 'Forbidden: Access denied to this invoice' });
+    }
+
+    if (booking.paymentStatus !== 'paid') {
+      return res.status(400).json({ error: 'Invoice is only available for paid bookings' });
+    }
+
+    const payment = await Payment.findOne({ bookingId: booking._id });
+
+    const doc = new PDFDocument({ margin: 50 });
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="FixMate-Invoice-${booking._id}.pdf"`
+    );
+
+    doc.pipe(res);
+
+    doc
+      .fillColor('#06B6D4')
+      .fontSize(24)
+      .text('FIXMATE', 50, 50)
+      .fontSize(10)
+      .fillColor('#64748B')
+      .text('Smart Device & Appliance Repair Services', 50, 78)
+      .text('https://fixmate.io', 50, 92);
+
+    doc
+      .fontSize(20)
+      .fillColor('#0F172A')
+      .text('TAX INVOICE', 350, 50, { align: 'right' })
+      .fontSize(10)
+      .fillColor('#64748B')
+      .text(`Invoice No: INV-${booking._id.toString().slice(-8).toUpperCase()}`, 350, 78, { align: 'right' })
+      .text(`Date: ${payment ? new Date(payment.paidAt).toLocaleDateString() : new Date().toLocaleDateString()}`, 350, 92, { align: 'right' });
+
+    doc
+      .strokeColor('#CBD5E1')
+      .lineWidth(1)
+      .moveTo(50, 115)
+      .lineTo(550, 115)
+      .stroke();
+
+    doc
+      .fontSize(11)
+      .fillColor('#0F172A')
+      .text('CUSTOMER DETAILS:', 50, 130)
+      .fontSize(10)
+      .fillColor('#334155')
+      .text(`Name: ${booking.customerName}`, 50, 146)
+      .text(`Email: ${booking.customerEmail}`, 50, 160)
+      .text(`Phone: ${booking.customerPhone}`, 50, 174)
+      .text(`Address: ${booking.address}`, 50, 188);
+
+    doc
+      .fontSize(11)
+      .fillColor('#0F172A')
+      .text('SERVICE TECHNICIAN:', 320, 130)
+      .fontSize(10)
+      .fillColor('#334155')
+      .text(`Name: ${booking.technicianName}`, 320, 146)
+      .text(`Contact: ${booking.technicianEmail}`, 320, 160)
+      .text(`Status: Completed & Verified`, 320, 174);
+
+    doc
+      .strokeColor('#CBD5E1')
+      .lineWidth(1)
+      .moveTo(50, 215)
+      .lineTo(550, 215)
+      .stroke();
+
+    doc
+      .rect(50, 230, 500, 24)
+      .fill('#0F172A');
+
+    doc
+      .fillColor('#FFFFFF')
+      .fontSize(10)
+      .text('Description', 60, 237)
+      .text('Category', 280, 237)
+      .text('Amount', 480, 237, { align: 'right' });
+
+    doc
+      .fillColor('#1E293B')
+      .fontSize(10)
+      .text(booking.serviceTitle, 60, 265, { width: 210 })
+      .text(booking.category, 280, 265)
+      .text(`$${Number(booking.finalAmount).toFixed(2)}`, 450, 265, { width: 90, align: 'right' });
+
+    doc
+      .fontSize(9)
+      .fillColor('#64748B')
+      .text(`Reported Issue: ${booking.problemDescription.slice(0, 120)}...`, 60, 295, { width: 480 });
+
+    doc
+      .strokeColor('#E2E8F0')
+      .lineWidth(1)
+      .moveTo(50, 325)
+      .lineTo(550, 325)
+      .stroke();
+
+    doc
+      .fontSize(10)
+      .fillColor('#475569')
+      .text('Subtotal:', 350, 340)
+      .text(`$${Number(booking.finalAmount).toFixed(2)}`, 450, 340, { width: 90, align: 'right' })
+      .text('Taxes & Surcharges (0%):', 350, 356)
+      .text('$0.00', 450, 356, { width: 90, align: 'right' })
+      .fontSize(12)
+      .fillColor('#0F172A')
+      .text('Total Paid:', 350, 376)
+      .text(`$${Number(booking.finalAmount).toFixed(2)}`, 450, 376, { width: 90, align: 'right' });
+
+    doc
+      .rect(50, 420, 500, 45)
+      .fill('#F0FDFA')
+      .stroke('#06B6D4');
+
+    doc
+      .fillColor('#0F766E')
+      .fontSize(11)
+      .text('PAYMENT CONFIRMED — STATUS: PAID', 65, 430)
+      .fontSize(9)
+      .fillColor('#115E59')
+      .text(`Transaction Reference: ${payment ? payment.transactionId : 'N/A'} | Payment Provider: Stripe (Credit/Debit Card)`, 65, 446);
+
+    doc
+      .fontSize(9)
+      .fillColor('#94A3B8')
+      .text('FixMate warranty policy: All micro-soldering and mechanical replacements carry a 6-month repair warranty.', 50, 520, { align: 'center' })
+      .text('Support: support@fixmate.io | Emergency Hotline: +880 1700 000 001', 50, 535, { align: 'center' });
+
+    doc.end();
+  } catch (err) {
+    if (!res.headersSent) {
+      return res.status(500).json({ error: err.message || 'Failed to generate PDF invoice' });
+    }
+  }
+};
+
 module.exports = {
   createBooking,
   getMyBookings,
@@ -279,5 +439,6 @@ module.exports = {
   getBookingById,
   cancelBooking,
   updateBookingStatus,
-  submitReview
+  submitReview,
+  downloadInvoice
 };

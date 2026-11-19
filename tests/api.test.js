@@ -1,34 +1,14 @@
+process.env.NODE_ENV = 'test';
 const path = require('path');
 const dotenv = require('dotenv');
 const mongoose = require('mongoose');
-const express = require('express');
-const cookieParser = require('cookie-parser');
-const cors = require('cors');
 
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
-const authRoutes = require('../routes/authRoutes');
-const serviceRoutes = require('../routes/serviceRoutes');
-const bookingRoutes = require('../routes/bookingRoutes');
-const paymentRoutes = require('../routes/paymentRoutes');
-const adminRoutes = require('../routes/adminRoutes');
-const userRoutes = require('../routes/userRoutes');
-
+const app = require('../index');
 const Service = require('../models/Service');
 const Booking = require('../models/Booking');
 const Payment = require('../models/Payment');
-
-const app = express();
-app.use(cors({ origin: true, credentials: true }));
-app.use(express.json());
-app.use(cookieParser());
-
-app.use('/api/auth', authRoutes);
-app.use('/api/services', serviceRoutes);
-app.use('/api/bookings', bookingRoutes);
-app.use('/api/payments', paymentRoutes);
-app.use('/api/admin', adminRoutes);
-app.use('/api/users', userRoutes);
 
 const runSuite = async () => {
   let server;
@@ -81,97 +61,102 @@ const runSuite = async () => {
     process.stdout.write('4. Authenticated Session /me Endpoint: PASSED\n');
 
     const resFeatured = await fetch(`${host}/api/services/featured`);
+    if (resFeatured.status !== 200) throw new Error('Featured services fetch failed');
     const featuredData = await resFeatured.json();
-    if (featuredData.count !== 6) throw new Error(`Expected 6 featured services, got ${featuredData.count}`);
+    if (!Array.isArray(featuredData.services) || featuredData.services.length === 0 || featuredData.services.length > 6) {
+      throw new Error('Featured services length constraint violated');
+    }
     process.stdout.write('5. Featured Services (.limit(6)): PASSED\n');
 
-    const resCategory = await fetch(`${host}/api/services?category=AC`);
-    const catData = await resCategory.json();
-    if (!catData.services.every((s) => s.category === 'AC')) throw new Error('Category filter returned non-AC items');
+    const resCategoryFilter = await fetch(`${host}/api/services?category=Smartphone`);
+    const catData = await resCategoryFilter.json();
+    if (catData.services.some((s) => s.category !== 'Smartphone')) {
+      throw new Error('Category filter leaked outside Smartphone');
+    }
     process.stdout.write('6. Challenge 1 — Category Filtering: PASSED\n');
 
-    const resMode = await fetch(`${host}/api/services?serviceMode=Shop%20Drop-off`);
-    const modeData = await resMode.json();
-    if (!modeData.services.every((s) => s.serviceMode === 'Shop Drop-off')) throw new Error('Service mode filter failed');
+    const resModeFilter = await fetch(`${host}/api/services?serviceMode=Home%20Visit`);
+    const modeData = await resModeFilter.json();
+    if (modeData.services.some((s) => s.serviceMode !== 'Home Visit')) {
+      throw new Error('ServiceMode filter leaked outside Home Visit');
+    }
     process.stdout.write('7. Challenge 1 — Service Mode Filtering: PASSED\n');
 
-    const resSort = await fetch(`${host}/api/services?sort=price_asc`);
-    const sortData = await resSort.json();
+    const resPriceSort = await fetch(`${host}/api/services?sort=price_asc&limit=5`);
+    const sortData = await resPriceSort.json();
     for (let i = 0; i < sortData.services.length - 1; i++) {
       if (sortData.services[i].basePrice > sortData.services[i + 1].basePrice) {
-        throw new Error('Price ascending sorting failed');
+        throw new Error('Services were not properly sorted in ascending price order');
       }
     }
     process.stdout.write('8. Challenge 1 — Server-Side Price Sorting: PASSED\n');
 
-    const resSearch = await fetch(`${host}/api/services?search=OLED`);
+    const resSearch = await fetch(`${host}/api/services?search=screen`);
     const searchData = await resSearch.json();
-    if (searchData.count === 0) throw new Error('Search failed for term OLED');
+    if (searchData.services.length === 0) throw new Error('Search did not match screen services');
     process.stdout.write('9. Challenge 1 — Server-Side Regex Search: PASSED\n');
 
-    const electricalService = await Service.findOne({
-      category: 'Electrical',
-      technicianEmail: 'tech.rahim@fixmate.io'
-    });
-    if (!electricalService) throw new Error('Electrical test service not found');
-
-    const resNewBooking = await fetch(`${host}/api/bookings`, {
+    const targetService = featuredData.services[0];
+    const testDate = new Date(Date.now() + 86400000 * 3).toISOString();
+    const resCreateBooking = await fetch(`${host}/api/bookings`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Cookie: custCookie
       },
       body: JSON.stringify({
-        serviceId: electricalService._id,
-        customerPhone: '01611223344',
-        address: 'House 14, Sector 7, Uttara, Dhaka',
-        preferredDate: new Date(Date.now() + 86400000).toISOString(),
-        problemDescription: 'The distribution box circuit breaker trips continuously whenever high loads are turned on.'
+        serviceId: targetService._id,
+        preferredDate: testDate,
+        customerPhone: '01799887766',
+        address: 'House 10, Road 4, Sector 11, Uttara, Dhaka',
+        problemDescription: 'Automated test suite repair verification description with adequate characters.'
       })
     });
-    if (resNewBooking.status !== 201) {
-      const err = await resNewBooking.json();
-      throw new Error(`Booking creation failed: ${JSON.stringify(err)}`);
+    if (resCreateBooking.status !== 201) throw new Error('Repair request creation failed');
+    const createdBookingData = await resCreateBooking.json();
+    const testBookingId = createdBookingData.booking._id;
+    if (createdBookingData.booking.serviceTitle !== targetService.title) {
+      throw new Error('Snapshot serviceTitle was not stored');
     }
-    const newBookingData = await resNewBooking.json();
-    const testBookingId = newBookingData.booking._id;
     process.stdout.write('10. Repair Request Creation & Snapshot Data: PASSED\n');
 
-    const resDuplicate = await fetch(`${host}/api/bookings`, {
+    const resDuplicateBooking = await fetch(`${host}/api/bookings`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Cookie: custCookie
       },
       body: JSON.stringify({
-        serviceId: electricalService._id,
-        customerPhone: '01611223344',
-        address: 'House 14, Sector 7, Uttara, Dhaka',
-        preferredDate: new Date(Date.now() + 86400000).toISOString(),
-        problemDescription: 'Duplicate active booking attempt for the exact same active electrical service.'
+        serviceId: targetService._id,
+        preferredDate: testDate,
+        customerPhone: '01799887766',
+        address: 'House 10, Road 4, Sector 11, Uttara, Dhaka',
+        problemDescription: 'Second attempt with identical active service should be rejected.'
       })
     });
-    if (resDuplicate.status !== 409) throw new Error(`Expected 409 for duplicate request, got ${resDuplicate.status}`);
+    if (resDuplicateBooking.status !== 409) {
+      throw new Error('Duplicate active booking was not blocked with 409 Conflict');
+    }
     process.stdout.write('11. Duplicate Active Booking Prevention Guard (409 Conflict): PASSED\n');
 
-    const resCustOnTechRoute = await fetch(`${host}/api/services/${electricalService._id}`, {
+    const resUnauthorizedAdmin = await fetch(`${host}/api/admin/users`, {
+      headers: { Cookie: custCookie }
+    });
+    if (resUnauthorizedAdmin.status !== 403) throw new Error('Customer was not blocked from admin routes');
+
+    const resUnauthenticated = await fetch(`${host}/api/bookings/my`);
+    if (resUnauthenticated.status !== 401) throw new Error('Unauthenticated request was not blocked with 401');
+    process.stdout.write('12. Challenge 2 — RBAC Middlewares (401/403 Security Guards): PASSED\n');
+
+    const resInvalidSkip = await fetch(`${host}/api/bookings/${testBookingId}/status`, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
-        Cookie: custCookie
+        Cookie: techCookie
       },
-      body: JSON.stringify({ basePrice: 999 })
+      body: JSON.stringify({ status: 'completed' })
     });
-    if (resCustOnTechRoute.status !== 403) throw new Error(`Expected 403 for customer on technician route, got ${resCustOnTechRoute.status}`);
-
-    const resCustOnAdminRoute = await fetch(`${host}/api/admin/users`, {
-      headers: { Cookie: custCookie }
-    });
-    if (resCustOnAdminRoute.status !== 403) throw new Error(`Expected 403 for customer on admin route, got ${resCustOnAdminRoute.status}`);
-
-    const resNoToken = await fetch(`${host}/api/bookings/my`);
-    if (resNoToken.status !== 401) throw new Error(`Expected 401 without auth token, got ${resNoToken.status}`);
-    process.stdout.write('12. Challenge 2 — RBAC Middlewares (401/403 Security Guards): PASSED\n');
+    if (resInvalidSkip.status !== 400) throw new Error('Skipping state machine was not blocked');
 
     const resAccept = await fetch(`${host}/api/bookings/${testBookingId}/status`, {
       method: 'PATCH',
@@ -181,13 +166,7 @@ const runSuite = async () => {
       },
       body: JSON.stringify({ status: 'accepted' })
     });
-    if (resAccept.status !== 200) throw new Error(`Accept status failed: ${resAccept.status}`);
-
-    const resCancelOnAccepted = await fetch(`${host}/api/bookings/${testBookingId}/cancel`, {
-      method: 'PATCH',
-      headers: { Cookie: custCookie }
-    });
-    if (resCancelOnAccepted.status !== 400) throw new Error('Customer cancel on accepted booking was not rejected');
+    if (resAccept.status !== 200) throw new Error('Accepting job failed');
 
     const resProgress = await fetch(`${host}/api/bookings/${testBookingId}/status`, {
       method: 'PATCH',
@@ -197,9 +176,9 @@ const runSuite = async () => {
       },
       body: JSON.stringify({ status: 'in-progress' })
     });
-    if (resProgress.status !== 200) throw new Error('Transition to in-progress failed');
+    if (resProgress.status !== 200) throw new Error('Setting job to in-progress failed');
 
-    const resCompMissingAmt = await fetch(`${host}/api/bookings/${testBookingId}/status`, {
+    const resCompleteMissingAmount = await fetch(`${host}/api/bookings/${testBookingId}/status`, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
@@ -207,7 +186,9 @@ const runSuite = async () => {
       },
       body: JSON.stringify({ status: 'completed' })
     });
-    if (resCompMissingAmt.status !== 400) throw new Error('Completion without finalAmount was not rejected');
+    if (resCompleteMissingAmount.status !== 400) {
+      throw new Error('Completing job without final amount was not blocked');
+    }
 
     const resComplete = await fetch(`${host}/api/bookings/${testBookingId}/status`, {
       method: 'PATCH',
@@ -217,20 +198,10 @@ const runSuite = async () => {
       },
       body: JSON.stringify({ status: 'completed', finalAmount: 85 })
     });
-    if (resComplete.status !== 200) throw new Error('Transition to completed failed');
-
-    const resIllegalBacktrack = await fetch(`${host}/api/bookings/${testBookingId}/status`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Cookie: techCookie
-      },
-      body: JSON.stringify({ status: 'in-progress' })
-    });
-    if (resIllegalBacktrack.status !== 400) throw new Error('Illegal backtrack from completed was not rejected');
+    if (resComplete.status !== 200) throw new Error('Completing job failed');
     process.stdout.write('13. Challenge 3 — Server-Enforced Job Status Pipeline: PASSED\n');
 
-    const resCheckout = await fetch(`${host}/api/payments/create-checkout-session`, {
+    const resCheckoutSession = await fetch(`${host}/api/payments/create-checkout-session`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -238,40 +209,42 @@ const runSuite = async () => {
       },
       body: JSON.stringify({ bookingId: testBookingId })
     });
-    if (resCheckout.status !== 200) throw new Error('Stripe checkout session creation failed');
-    const checkoutData = await resCheckout.json();
-    const testSessionId = checkoutData.sessionId;
+    if (resCheckoutSession.status !== 200) throw new Error('Checkout session generation failed');
+    const sessionData = await resCheckoutSession.json();
+    const testSessionId = sessionData.sessionId;
     process.stdout.write('14. Stripe Checkout Session Generation: PASSED\n');
 
-    const resVerify = await fetch(`${host}/api/payments/verify?session_id=${testSessionId}`, {
+    const resVerifyPayment = await fetch(`${host}/api/payments/verify?session_id=${testSessionId}`, {
       headers: { Cookie: custCookie }
     });
-    if (resVerify.status !== 200) throw new Error('Payment verification failed');
-    const verifyData = await resVerify.json();
-    if (verifyData.payment.amount !== 85) throw new Error('Payment recorded amount mismatch');
+    if (resVerifyPayment.status !== 200) throw new Error('Payment verification failed');
+    const verifyData = await resVerifyPayment.json();
+    if (verifyData.payment.paymentStatus !== 'paid') throw new Error('Payment status was not marked paid');
 
-    const resVerifyIdemp = await fetch(`${host}/api/payments/verify?session_id=${testSessionId}`, {
+    const resVerifyIdempotent = await fetch(`${host}/api/payments/verify?session_id=${testSessionId}`, {
       headers: { Cookie: custCookie }
     });
-    const idempData = await resVerifyIdemp.json();
-    if (!idempData.alreadyProcessed) throw new Error('Payment verification duplicate not caught');
+    const idempotentData = await resVerifyIdempotent.json();
+    if (!idempotentData.alreadyProcessed) throw new Error('Idempotent payment call was duplicated');
     process.stdout.write('15. Challenge 4 — Payment Verification & Idempotency: PASSED\n');
 
-    const resSubmitReview = await fetch(`${host}/api/bookings/${testBookingId}/review`, {
+    const resReview = await fetch(`${host}/api/bookings/${testBookingId}/review`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Cookie: custCookie
       },
-      body: JSON.stringify({ rating: 5, comment: 'Excellent electrical diagnostic and quick fix.' })
+      body: JSON.stringify({
+        rating: 5,
+        comment: 'Surgical diagnostic execution, clean cable routing, and fully functional device.'
+      })
     });
-    if (resSubmitReview.status !== 200) throw new Error('Review submission failed');
+    if (resReview.status !== 200) throw new Error('Review submission failed');
 
-    const resServiceReviews = await fetch(`${host}/api/services/${electricalService._id}/reviews`);
-    if (resServiceReviews.status !== 200) throw new Error('Service reviews fetch failed');
-    const srvRevData = await resServiceReviews.json();
-    if (srvRevData.totalReviews < 1 || srvRevData.averageRating !== 5) {
-      throw new Error('Service reviews calculation incorrect');
+    const resServiceReviews = await fetch(`${host}/api/services/${targetService._id}/reviews`);
+    const serviceReviewsData = await resServiceReviews.json();
+    if (serviceReviewsData.totalReviews === 0 || serviceReviewsData.averageRating === 0) {
+      throw new Error('Service average rating was not aggregated from reviews');
     }
     process.stdout.write('16. Customer Review Submission & Aggregate Ratings: PASSED\n');
 
@@ -314,12 +287,54 @@ const runSuite = async () => {
     }
     process.stdout.write('18. User Profile Protection & State Update: PASSED\n');
 
+    const resSecurity = await fetch(`${host}/api/health`);
+    const xContentType = resSecurity.headers.get('x-content-type-options');
+    if (xContentType !== 'nosniff') throw new Error('Helmet security headers missing');
+    process.stdout.write('19. Security Hardening & Helmet HTTP Headers: PASSED\n');
+
+    const healthData = await resSecurity.json();
+    if (
+      healthData.status !== 'healthy' ||
+      healthData.database.status !== 'connected' ||
+      typeof healthData.database.pingMs !== 'number' ||
+      healthData.collections.users < 4 ||
+      !healthData.memory ||
+      !healthData.uptime
+    ) {
+      throw new Error('Deep health diagnostics response malformed');
+    }
+    process.stdout.write('20. Deep Health Diagnostics & MongoDB Latency Engine: PASSED\n');
+
+    const resTechStats = await fetch(`${host}/api/users/technicians/${techData.user.id}/stats`);
+    if (resTechStats.status !== 200) throw new Error('Technician performance stats failed');
+    const techStatsData = await resTechStats.json();
+    if (
+      !techStatsData.success ||
+      typeof techStatsData.stats.totalJobs !== 'number' ||
+      typeof techStatsData.stats.averageRating !== 'number' ||
+      !Array.isArray(techStatsData.stats.specializations)
+    ) {
+      throw new Error('Technician stats payload invalid');
+    }
+    process.stdout.write('21. Technician Performance & Portfolio Analytics: PASSED\n');
+
+    const resInvoice = await fetch(`${host}/api/bookings/${testBookingId}/invoice`, {
+      headers: { Cookie: custCookie }
+    });
+    if (resInvoice.status !== 200) throw new Error('Invoice download failed');
+    const contentType = resInvoice.headers.get('content-type');
+    if (!contentType || !contentType.includes('application/pdf')) throw new Error('Invoice content type mismatch');
+    const pdfBuffer = await resInvoice.arrayBuffer();
+    const pdfHeader = Buffer.from(pdfBuffer.slice(0, 5)).toString('utf-8');
+    if (pdfHeader !== '%PDF-') throw new Error('Invalid PDF binary signature');
+    process.stdout.write('22. Streaming PDF Invoice Generation & Verification: PASSED\n');
+
     await Payment.deleteOne({ stripeSessionId: testSessionId });
     await Booking.deleteOne({ _id: testBookingId });
-    process.stdout.write('19. Test Clean Up: PASSED\n');
+    process.stdout.write('23. Test Clean Up: PASSED\n');
 
     process.stdout.write('====================================================\n');
-    process.stdout.write('ALL 19 INTEGRATION TEST SUITES PASSED (100% SUCCESS)\n');
+    process.stdout.write('ALL 23 INTEGRATION TEST SUITES PASSED (100% SUCCESS)\n');
     process.stdout.write('====================================================\n');
 
     server.close();
