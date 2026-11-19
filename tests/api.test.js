@@ -1,21 +1,22 @@
+const path = require('path');
 const dotenv = require('dotenv');
 const mongoose = require('mongoose');
 const express = require('express');
 const cookieParser = require('cookie-parser');
 const cors = require('cors');
 
-dotenv.config();
+dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
-const authRoutes = require('./routes/authRoutes');
-const serviceRoutes = require('./routes/serviceRoutes');
-const bookingRoutes = require('./routes/bookingRoutes');
-const paymentRoutes = require('./routes/paymentRoutes');
-const adminRoutes = require('./routes/adminRoutes');
-const userRoutes = require('./routes/userRoutes');
+const authRoutes = require('../routes/authRoutes');
+const serviceRoutes = require('../routes/serviceRoutes');
+const bookingRoutes = require('../routes/bookingRoutes');
+const paymentRoutes = require('../routes/paymentRoutes');
+const adminRoutes = require('../routes/adminRoutes');
+const userRoutes = require('../routes/userRoutes');
 
-const Service = require('./models/Service');
-const Booking = require('./models/Booking');
-const Payment = require('./models/Payment');
+const Service = require('../models/Service');
+const Booking = require('../models/Booking');
+const Payment = require('../models/Payment');
 
 const app = express();
 app.use(cors({ origin: true, credentials: true }));

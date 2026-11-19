@@ -1,13 +1,14 @@
+const path = require('path');
 const dotenv = require('dotenv');
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 
-dotenv.config();
+dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
-const User = require('./models/User');
-const Service = require('./models/Service');
-const Booking = require('./models/Booking');
-const Payment = require('./models/Payment');
+const User = require('../models/User');
+const Service = require('../models/Service');
+const Booking = require('../models/Booking');
+const Payment = require('../models/Payment');
 
 const seedData = async () => {
   try {

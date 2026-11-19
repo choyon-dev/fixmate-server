@@ -6,8 +6,8 @@
   "scripts": {
     "start": "node index.js",
     "dev": "nodemon index.js",
-    "seed": "node seed.js",
-    "test": "node scripts/test-models.js"
+    "seed": "node scripts/seed.js",
+    "test": "node tests/api.test.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
