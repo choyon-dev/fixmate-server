@@ -15,6 +15,10 @@ const userSchema = new mongoose.Schema(
       trim: true,
       index: true
     },
+    emailVerified: {
+      type: Boolean,
+      default: false
+    },
     password: {
       type: String,
       required: true,
@@ -48,4 +52,4 @@ const userSchema = new mongoose.Schema(
   }
 );
 
-module.exports = mongoose.model('User', userSchema);
+module.exports = mongoose.model('User', userSchema, 'users');
