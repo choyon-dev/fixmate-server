@@ -329,12 +329,22 @@ const runSuite = async () => {
     if (pdfHeader !== '%PDF-') throw new Error('Invalid PDF binary signature');
     process.stdout.write('22. Streaming PDF Invoice Generation & Verification: PASSED\n');
 
+    const resPublicStats = await fetch(`${host}/api/stats/public`);
+    if (resPublicStats.status !== 200) throw new Error('Public stats request failed');
+    const publicStats = (await resPublicStats.json()).stats;
+    const expectedServices = await Service.countDocuments({ approvalStatus: 'approved', isAvailable: true });
+    if (publicStats.services !== expectedServices) throw new Error('Public stats service count mismatch');
+    if (typeof publicStats.technicians !== 'number' || typeof publicStats.completedJobs !== 'number') {
+      throw new Error('Public stats payload shape mismatch');
+    }
+    process.stdout.write('23. Public Platform Stats Endpoint: PASSED\n');
+
     await Payment.deleteOne({ stripeSessionId: testSessionId });
     await Booking.deleteOne({ _id: testBookingId });
-    process.stdout.write('23. Test Clean Up: PASSED\n');
+    process.stdout.write('24. Test Clean Up: PASSED\n');
 
     process.stdout.write('====================================================\n');
-    process.stdout.write('ALL 23 INTEGRATION TEST SUITES PASSED (100% SUCCESS)\n');
+    process.stdout.write('ALL 24 INTEGRATION TEST SUITES PASSED (100% SUCCESS)\n');
     process.stdout.write('====================================================\n');
 
     server.close();
