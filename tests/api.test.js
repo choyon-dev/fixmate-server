@@ -11,7 +11,7 @@ const Booking = require('../models/Booking');
 const Payment = require('../models/Payment');
 const { SERVICE_CATEGORY_VALUES } = require('../constants/categories');
 const { SERVICE_MODE_VALUES } = require('../constants/serviceModes');
-const { SORT_OPTIONS, MAX_PAGE_SIZE } = require('../constants/serviceQuery');
+const { SORT_OPTIONS, MAX_PAGE_SIZE, MAX_SEARCH_LENGTH } = require('../constants/serviceQuery');
 
 const runSuite = async () => {
   let server;
@@ -420,6 +420,9 @@ const runSuite = async () => {
     }
     const modeTotal = filterOptions.serviceModes.reduce((sum, mode) => sum + mode.serviceCount, 0);
     if (modeTotal !== approvedCount) throw new Error('Filter mode counts do not add up');
+    if (filterOptions.maxSearchLength !== MAX_SEARCH_LENGTH || filterOptions.pageSize < 1) {
+      throw new Error('Filter options must include query limits');
+    }
     process.stdout.write('26. Service Search Hardening & Filter Options: PASSED\n');
 
     await Payment.deleteOne({ stripeSessionId: testSessionId });

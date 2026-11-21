@@ -5,7 +5,7 @@ const User = require('../models/User');
 const { parseServiceQuery } = require('../utils/serviceQuery');
 const { SERVICE_CATEGORIES } = require('../constants/categories');
 const { SERVICE_MODES } = require('../constants/serviceModes');
-const { SORT_OPTIONS, DEFAULT_SORT, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } = require('../constants/serviceQuery');
+const { SORT_OPTIONS, DEFAULT_SORT, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, MAX_SEARCH_LENGTH } = require('../constants/serviceQuery');
 const { verifyToken: decodeJwt } = require('../utils/jwt');
 
 const getServiceRatingStats = async (serviceId) => {
@@ -113,7 +113,8 @@ const getServiceFilters = async (req, res) => {
       sortOptions: SORT_OPTIONS.map(({ value, label }) => ({ value, label })),
       defaultSort: DEFAULT_SORT,
       pageSize: DEFAULT_PAGE_SIZE,
-      maxPageSize: MAX_PAGE_SIZE
+      maxPageSize: MAX_PAGE_SIZE,
+      maxSearchLength: MAX_SEARCH_LENGTH
     });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to load service filters' });
