@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { SERVICE_CATEGORY_VALUES } = require('../constants/categories');
 
 const serviceSchema = new mongoose.Schema(
   {
@@ -10,15 +11,7 @@ const serviceSchema = new mongoose.Schema(
     category: {
       type: String,
       required: true,
-      enum: [
-        'Smartphone',
-        'Laptop & PC',
-        'AC',
-        'Refrigerator',
-        'TV',
-        'Washing Machine',
-        'Electrical'
-      ],
+      enum: [...SERVICE_CATEGORY_VALUES],
       index: true
     },
     description: {

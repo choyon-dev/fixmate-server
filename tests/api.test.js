@@ -9,6 +9,7 @@ const app = require('../index');
 const Service = require('../models/Service');
 const Booking = require('../models/Booking');
 const Payment = require('../models/Payment');
+const { SERVICE_CATEGORY_VALUES } = require('../constants/categories');
 
 const runSuite = async () => {
   let server;
@@ -339,12 +340,47 @@ const runSuite = async () => {
     }
     process.stdout.write('23. Public Platform Stats Endpoint: PASSED\n');
 
+    const resCategories = await fetch(`${host}/api/services/categories`);
+    if (resCategories.status !== 200) throw new Error('Public categories request failed');
+    const { categories } = await resCategories.json();
+    if (JSON.stringify(categories.map((c) => c.value)) !== JSON.stringify(SERVICE_CATEGORY_VALUES)) {
+      throw new Error('Public categories do not match the service model enum');
+    }
+    if (!categories.every((c) => c.label && c.icon)) throw new Error('Public categories are missing labels or icons');
+    for (const category of categories) {
+      const liveQuery = { category: category.value, approvalStatus: 'approved', isAvailable: true };
+      const expectedCount = await Service.countDocuments(liveQuery);
+      if (category.serviceCount !== expectedCount) throw new Error(`Service count mismatch for ${category.value}`);
+      const cheapest = await Service.findOne(liveQuery).sort({ basePrice: 1 });
+      const expectedPrice = cheapest ? cheapest.basePrice : null;
+      if (category.startingPrice !== expectedPrice) throw new Error(`Starting price mismatch for ${category.value}`);
+    }
+    process.stdout.write('24. Public Service Categories Endpoint: PASSED\n');
+
+    const resAdminCategoriesGuest = await fetch(`${host}/api/admin/categories`);
+    if (resAdminCategoriesGuest.status !== 401) throw new Error('Admin categories should reject guests');
+    const resAdminCategoriesCustomer = await fetch(`${host}/api/admin/categories`, { headers: { Cookie: custCookie } });
+    if (resAdminCategoriesCustomer.status !== 403) throw new Error('Admin categories should reject customers');
+    const resAdminCategories = await fetch(`${host}/api/admin/categories`, { headers: { Cookie: adminCookie } });
+    if (resAdminCategories.status !== 200) throw new Error('Admin categories request failed');
+    const adminCategories = (await resAdminCategories.json()).categories;
+    const totalServices = adminCategories.reduce((sum, c) => sum + c.services.total, 0);
+    if (totalServices !== (await Service.countDocuments({ category: { $in: SERVICE_CATEGORY_VALUES } }))) {
+      throw new Error('Admin category service totals mismatch');
+    }
+    const resAdminServicesByCategory = await fetch(`${host}/api/admin/services?category=AC`, { headers: { Cookie: adminCookie } });
+    const adminServicesByCategory = (await resAdminServicesByCategory.json()).services;
+    if (!adminServicesByCategory.length || !adminServicesByCategory.every((s) => s.category === 'AC')) {
+      throw new Error('Admin services category filter failed');
+    }
+    process.stdout.write('25. Admin Category Statistics & Filter: PASSED\n');
+
     await Payment.deleteOne({ stripeSessionId: testSessionId });
     await Booking.deleteOne({ _id: testBookingId });
-    process.stdout.write('24. Test Clean Up: PASSED\n');
+    process.stdout.write('26. Test Clean Up: PASSED\n');
 
     process.stdout.write('====================================================\n');
-    process.stdout.write('ALL 24 INTEGRATION TEST SUITES PASSED (100% SUCCESS)\n');
+    process.stdout.write('ALL 26 INTEGRATION TEST SUITES PASSED (100% SUCCESS)\n');
     process.stdout.write('====================================================\n');
 
     server.close();

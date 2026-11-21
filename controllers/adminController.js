@@ -76,11 +76,15 @@ const updateUserRole = async (req, res) => {
 
 const getAllServicesForAdmin = async (req, res) => {
   try {
-    const { approvalStatus, search } = req.query;
+    const { approvalStatus, category, search } = req.query;
 
     const query = {};
     if (approvalStatus && approvalStatus !== 'all') {
       query.approvalStatus = approvalStatus;
+    }
+
+    if (category && category.trim() !== '' && category !== 'all') {
+      query.category = category.trim();
     }
 
     if (search && search.trim() !== '') {

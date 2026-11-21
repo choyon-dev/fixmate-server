@@ -11,11 +11,13 @@ const {
   getMyServices
 } = require('../controllers/serviceController');
 const { verifyToken, verifyTechnician } = require('../middlewares/auth');
+const { getPublicCategories } = require('../controllers/categoryController');
 
 const router = express.Router();
 
 router.get('/', getAllServices);
 router.get('/featured', getFeaturedServices);
+router.get('/categories', getPublicCategories);
 router.get('/my', verifyToken, verifyTechnician, getMyServices);
 router.get('/:id', getServiceById);
 router.get('/:id/reviews', getServiceReviews);
