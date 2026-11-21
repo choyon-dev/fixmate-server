@@ -10,6 +10,8 @@ const Service = require('../models/Service');
 const Booking = require('../models/Booking');
 const Payment = require('../models/Payment');
 const { SERVICE_CATEGORY_VALUES } = require('../constants/categories');
+const { SERVICE_MODE_VALUES } = require('../constants/serviceModes');
+const { SORT_OPTIONS, MAX_PAGE_SIZE } = require('../constants/serviceQuery');
 
 const runSuite = async () => {
   let server;
@@ -385,12 +387,47 @@ const runSuite = async () => {
     }
     process.stdout.write('25. Admin Category Statistics & Filter: PASSED\n');
 
+    const resSpecialSearch = await fetch(`${host}/api/services?search=${encodeURIComponent('(screen[')}`);
+    if (resSpecialSearch.status !== 200) throw new Error('Search with special characters must not fail');
+    const resHugeLimit = await fetch(`${host}/api/services?limit=100000`);
+    const hugeLimit = await resHugeLimit.json();
+    if (hugeLimit.appliedFilters.limit !== MAX_PAGE_SIZE) throw new Error('Page size must be capped');
+    const resUnknownFilters = await fetch(`${host}/api/services?category=Toaster&serviceMode=Teleport&sort=random`);
+    const unknownFilters = await resUnknownFilters.json();
+    const approvedCount = await Service.countDocuments({ approvalStatus: 'approved', isAvailable: true });
+    if (unknownFilters.appliedFilters.category !== null || unknownFilters.appliedFilters.serviceMode !== null) {
+      throw new Error('Unknown filter values must be ignored');
+    }
+    if (unknownFilters.appliedFilters.sort !== 'newest' || unknownFilters.total !== approvedCount) {
+      throw new Error('Unknown sort must fall back to the default');
+    }
+    const resPriceAscending = await fetch(`${host}/api/services?sort=price_asc&limit=${MAX_PAGE_SIZE}`);
+    const priceSorted = (await resPriceAscending.json()).services.map((item) => item.basePrice);
+    if (priceSorted.some((price, index) => index > 0 && price < priceSorted[index - 1])) {
+      throw new Error('Price sort order is wrong');
+    }
+    const resFilterOptions = await fetch(`${host}/api/services/filters`);
+    if (resFilterOptions.status !== 200) throw new Error('Filter options request failed');
+    const filterOptions = await resFilterOptions.json();
+    if (JSON.stringify(filterOptions.categories.map((c) => c.value)) !== JSON.stringify(SERVICE_CATEGORY_VALUES)) {
+      throw new Error('Filter categories do not match the constants');
+    }
+    if (JSON.stringify(filterOptions.serviceModes.map((m) => m.value)) !== JSON.stringify(SERVICE_MODE_VALUES)) {
+      throw new Error('Filter service modes do not match the constants');
+    }
+    if (JSON.stringify(filterOptions.sortOptions.map((o) => o.value)) !== JSON.stringify(SORT_OPTIONS.map((o) => o.value))) {
+      throw new Error('Filter sort options do not match the constants');
+    }
+    const modeTotal = filterOptions.serviceModes.reduce((sum, mode) => sum + mode.serviceCount, 0);
+    if (modeTotal !== approvedCount) throw new Error('Filter mode counts do not add up');
+    process.stdout.write('26. Service Search Hardening & Filter Options: PASSED\n');
+
     await Payment.deleteOne({ stripeSessionId: testSessionId });
     await Booking.deleteOne({ _id: testBookingId });
-    process.stdout.write('26. Test Clean Up: PASSED\n');
+    process.stdout.write('27. Test Clean Up: PASSED\n');
 
     process.stdout.write('====================================================\n');
-    process.stdout.write('ALL 26 INTEGRATION TEST SUITES PASSED (100% SUCCESS)\n');
+    process.stdout.write('ALL 27 INTEGRATION TEST SUITES PASSED (100% SUCCESS)\n');
     process.stdout.write('====================================================\n');
 
     server.close();

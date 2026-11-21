@@ -2,6 +2,10 @@ const mongoose = require('mongoose');
 const Service = require('../models/Service');
 const Booking = require('../models/Booking');
 const User = require('../models/User');
+const { parseServiceQuery } = require('../utils/serviceQuery');
+const { SERVICE_CATEGORIES } = require('../constants/categories');
+const { SERVICE_MODES } = require('../constants/serviceModes');
+const { SORT_OPTIONS, DEFAULT_SORT, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } = require('../constants/serviceQuery');
 const { verifyToken: decodeJwt } = require('../utils/jwt');
 
 const getServiceRatingStats = async (serviceId) => {
@@ -31,74 +35,88 @@ const getServiceRatingStats = async (serviceId) => {
   return { averageRating: 0, reviewCount: 0 };
 };
 
+const getRatingStatsMap = async (serviceIds) => {
+  if (serviceIds.length === 0) return new Map();
+  const rows = await Booking.aggregate([
+    {
+      $match: {
+        serviceId: { $in: serviceIds.map((id) => new mongoose.Types.ObjectId(id)) },
+        paymentStatus: 'paid',
+        'review.rating': { $exists: true, $ne: null }
+      }
+    },
+    { $group: { _id: '$serviceId', averageRating: { $avg: '$review.rating' }, reviewCount: { $sum: 1 } } }
+  ]);
+  return new Map(
+    rows.map((row) => [String(row._id), { averageRating: Number(row.averageRating.toFixed(1)), reviewCount: row.reviewCount }])
+  );
+};
+
+const withRatings = async (services) => {
+  const stats = await getRatingStatsMap(services.map((service) => service._id));
+  return services.map((service) => ({
+    ...service,
+    ...(stats.get(String(service._id)) || { averageRating: 0, reviewCount: 0 })
+  }));
+};
+
 const getAllServices = async (req, res) => {
   try {
-    const { search, category, serviceMode, sort, page = 1, limit = 9 } = req.query;
+    const { filter, sort, page, limit, applied } = parseServiceQuery(req.query);
 
-    const query = {
-      approvalStatus: 'approved',
-      isAvailable: true
-    };
-
-    if (search && search.trim() !== '') {
-      const searchRegex = new RegExp(search.trim(), 'i');
-      query.$or = [
-        { title: searchRegex },
-        { category: searchRegex },
-        { serviceArea: searchRegex },
-        { description: searchRegex }
-      ];
-    }
-
-    if (category && category.trim() !== '' && category !== 'All') {
-      query.category = category.trim();
-    }
-
-    if (serviceMode && serviceMode.trim() !== '' && serviceMode !== 'All') {
-      query.serviceMode = serviceMode.trim();
-    }
-
-    let sortOptions = { createdAt: -1 };
-    if (sort === 'price_asc' || sort === 'price-asc' || req.query.sortBy === 'price-asc' || req.query.sortBy === 'price_asc') {
-      sortOptions = { basePrice: 1 };
-    } else if (sort === 'price_desc' || sort === 'price-desc' || req.query.sortBy === 'price-desc' || req.query.sortBy === 'price_desc') {
-      sortOptions = { basePrice: -1 };
-    } else if (sort === 'newest') {
-      sortOptions = { createdAt: -1 };
-    }
-
-    const pageNum = Math.max(1, parseInt(page, 10) || 1);
-    const limitNum = Math.max(1, parseInt(limit, 10) || 9);
-    const skip = (pageNum - 1) * limitNum;
-
-    const total = await Service.countDocuments(query);
-    const rawServices = await Service.find(query)
-      .sort(sortOptions)
-      .skip(skip)
-      .limit(limitNum)
+    const total = await Service.countDocuments(filter);
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const rawServices = await Service.find(filter)
+      .sort(sort)
+      .skip((page - 1) * limit)
+      .limit(limit)
       .lean();
 
-    const services = await Promise.all(
-      rawServices.map(async (service) => {
-        const stats = await getServiceRatingStats(service._id);
-        return {
-          ...service,
-          averageRating: stats.averageRating,
-          reviewCount: stats.reviewCount
-        };
-      })
-    );
+    const services = await withRatings(rawServices);
 
     return res.status(200).json({
       success: true,
       count: services.length,
       total,
-      totalPages: Math.ceil(total / limitNum) || 1,
-      currentPage: pageNum,
+      totalPages,
+      currentPage: page,
+      appliedFilters: applied,
       services
     });
   } catch (err) {
-    return res.status(500).json({ error: err.message || 'Failed to query services' });
+    return res.status(500).json({ error: 'Failed to load services' });
+  }
+};
+
+const getServiceFilters = async (req, res) => {
+  try {
+    const counts = await Service.aggregate([
+      { $match: { approvalStatus: 'approved', isAvailable: true } },
+      {
+        $facet: {
+          byCategory: [{ $group: { _id: '$category', count: { $sum: 1 } } }],
+          byMode: [{ $group: { _id: '$serviceMode', count: { $sum: 1 } } }]
+        }
+      }
+    ]);
+    const categoryCounts = new Map(counts[0].byCategory.map((row) => [row._id, row.count]));
+    const modeCounts = new Map(counts[0].byMode.map((row) => [row._id, row.count]));
+
+    res.set('Cache-Control', 'public, max-age=300');
+    return res.status(200).json({
+      success: true,
+      categories: SERVICE_CATEGORIES.map((category) => ({
+        ...category,
+        serviceCount: categoryCounts.get(category.value) || 0
+      })),
+      serviceModes: SERVICE_MODES.map((mode) => ({ ...mode, serviceCount: modeCounts.get(mode.value) || 0 })),
+      sortOptions: SORT_OPTIONS.map(({ value, label }) => ({ value, label })),
+      defaultSort: DEFAULT_SORT,
+      pageSize: DEFAULT_PAGE_SIZE,
+      maxPageSize: MAX_PAGE_SIZE
+    });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to load service filters' });
   }
 };
 
@@ -112,16 +130,7 @@ const getFeaturedServices = async (req, res) => {
       .limit(6)
       .lean();
 
-    const services = await Promise.all(
-      rawServices.map(async (service) => {
-        const stats = await getServiceRatingStats(service._id);
-        return {
-          ...service,
-          averageRating: stats.averageRating,
-          reviewCount: stats.reviewCount
-        };
-      })
-    );
+    const services = await withRatings(rawServices);
 
     return res.status(200).json({ success: true, count: services.length, services });
   } catch (err) {
@@ -375,6 +384,7 @@ const getMyServices = async (req, res) => {
 };
 
 module.exports = {
+  getServiceFilters,
   getAllServices,
   getFeaturedServices,
   getServiceById,

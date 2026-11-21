@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const { SERVICE_CATEGORY_VALUES } = require('../constants/categories');
+const { SERVICE_MODE_VALUES } = require('../constants/serviceModes');
 
 const serviceSchema = new mongoose.Schema(
   {
@@ -34,7 +35,7 @@ const serviceSchema = new mongoose.Schema(
     serviceMode: {
       type: String,
       required: true,
-      enum: ['Home Visit', 'Shop Drop-off'],
+      enum: [...SERVICE_MODE_VALUES],
       index: true
     },
     serviceArea: {
