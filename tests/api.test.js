@@ -242,6 +242,16 @@ const runSuite = async () => {
     });
     if (resReview.status !== 200) throw new Error('Review submission failed');
 
+    const resServiceDetail = await fetch(`${host}/api/services/${targetService._id}`);
+    if (resServiceDetail.status !== 200) throw new Error('Service detail request failed');
+    const serviceDetail = (await resServiceDetail.json()).service;
+    const detailTechnician = serviceDetail.technician;
+    if (!detailTechnician || !detailTechnician.name) throw new Error('Service detail is missing the technician profile');
+    if (Object.keys(detailTechnician).sort().join(',') !== 'area,bio,image,name') {
+      throw new Error('Service detail technician profile exposes unexpected fields');
+    }
+    const resMissingService = await fetch(`${host}/api/services/000000000000000000000000`);
+    if (resMissingService.status !== 404) throw new Error('Missing service should return 404');
     const resServiceReviews = await fetch(`${host}/api/services/${targetService._id}/reviews`);
     const serviceReviewsData = await resServiceReviews.json();
     if (serviceReviewsData.totalReviews === 0 || serviceReviewsData.averageRating === 0) {

@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const Service = require('../models/Service');
 const Booking = require('../models/Booking');
+const User = require('../models/User');
 const { verifyToken: decodeJwt } = require('../utils/jwt');
 
 const getServiceRatingStats = async (serviceId) => {
@@ -157,12 +158,25 @@ const getServiceById = async (req, res) => {
       }
     }
 
-    const stats = await getServiceRatingStats(service._id);
+    const [stats, technicianUser] = await Promise.all([
+      getServiceRatingStats(service._id),
+      User.findOne({ email: service.technicianEmail, role: 'technician' }).select('name image area bio').lean()
+    ]);
+
+    const technician = technicianUser
+      ? {
+          name: technicianUser.name,
+          image: technicianUser.image || '',
+          area: technicianUser.area || '',
+          bio: technicianUser.bio || ''
+        }
+      : { name: service.technicianName, image: '', area: '', bio: '' };
 
     return res.status(200).json({
       success: true,
       service: {
         ...service,
+        technician,
         averageRating: stats.averageRating,
         reviewCount: stats.reviewCount
       }
