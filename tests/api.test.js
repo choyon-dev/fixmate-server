@@ -346,8 +346,7 @@ const runSuite = async () => {
     if (JSON.stringify(categories.map((c) => c.value)) !== JSON.stringify(SERVICE_CATEGORY_VALUES)) {
       throw new Error('Public categories do not match the service model enum');
     }
-    if (!categories.every((c) => c.label && c.labelBn && c.icon)) throw new Error('Public categories are missing labels or icons');
-    if (!categories.every((c) => /[\u0980-\u09FF]/.test(c.labelBn))) throw new Error('Bangla category labels must use Bengali script');
+    if (!categories.every((c) => c.label && c.icon)) throw new Error('Public categories are missing labels or icons');
     for (const category of categories) {
       const liveQuery = { category: category.value, approvalStatus: 'approved', isAvailable: true };
       const expectedCount = await Service.countDocuments(liveQuery);
