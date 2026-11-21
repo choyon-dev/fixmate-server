@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const { SERVICE_CATEGORY_VALUES } = require('../constants/categories');
 const { SERVICE_MODE_VALUES } = require('../constants/serviceModes');
+const { parseDurationText } = require('../utils/serviceStats');
 
 const serviceSchema = new mongoose.Schema(
   {
@@ -31,6 +32,24 @@ const serviceSchema = new mongoose.Schema(
     estimatedDuration: {
       type: String,
       required: true
+    },
+    durationMinHours: {
+      type: Number,
+      default: null
+    },
+    durationMaxHours: {
+      type: Number,
+      default: null,
+      index: true
+    },
+    averageRating: {
+      type: Number,
+      default: 0,
+      index: true
+    },
+    reviewCount: {
+      type: Number,
+      default: 0
     },
     serviceMode: {
       type: String,
@@ -69,6 +88,14 @@ const serviceSchema = new mongoose.Schema(
     timestamps: true
   }
 );
+
+serviceSchema.pre('validate', function deriveDurationHours() {
+  if (this.isNew || this.isModified('estimatedDuration')) {
+    const parsed = parseDurationText(this.estimatedDuration);
+    this.durationMinHours = parsed ? parsed.durationMinHours : null;
+    this.durationMaxHours = parsed ? parsed.durationMaxHours : null;
+  }
+});
 
 serviceSchema.index({ title: 'text', description: 'text', serviceArea: 'text' });
 

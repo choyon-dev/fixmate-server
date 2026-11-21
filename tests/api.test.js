@@ -11,7 +11,8 @@ const Booking = require('../models/Booking');
 const Payment = require('../models/Payment');
 const { SERVICE_CATEGORY_VALUES } = require('../constants/categories');
 const { SERVICE_MODE_VALUES } = require('../constants/serviceModes');
-const { SORT_OPTIONS, MAX_PAGE_SIZE, MAX_SEARCH_LENGTH } = require('../constants/serviceQuery');
+const { SORT_OPTIONS, MAX_PAGE_SIZE, MAX_SEARCH_LENGTH, DURATION_OPTIONS, RATING_OPTIONS } = require('../constants/serviceQuery');
+const { refreshServiceRating, parseDurationText } = require('../utils/serviceStats');
 
 const runSuite = async () => {
   let server;
@@ -425,12 +426,66 @@ const runSuite = async () => {
     }
     process.stdout.write('26. Service Search Hardening & Filter Options: PASSED\n');
 
+    const liveFilter = { approvalStatus: 'approved', isAvailable: true };
+    const reviewedService = await Service.findById(targetService._id).lean();
+    if (reviewedService.reviewCount < 1 || reviewedService.averageRating < 1) {
+      throw new Error('Submitting a review must refresh the stored service rating');
+    }
+    if (parseDurationText('2-3 hours').durationMaxHours !== 3 || parseDurationText('1 day').durationMaxHours !== 24) {
+      throw new Error('Duration text parsing is wrong');
+    }
+    const resPriceRange = await fetch(`${host}/api/services?minPrice=80&maxPrice=40&limit=${MAX_PAGE_SIZE}`);
+    const priceRange = await resPriceRange.json();
+    if (priceRange.appliedFilters.minPrice !== 40 || priceRange.appliedFilters.maxPrice !== 80) {
+      throw new Error('Reversed price range must be swapped');
+    }
+    if (priceRange.services.some((item) => item.basePrice < 40 || item.basePrice > 80)) {
+      throw new Error('Price range filter returned services outside the range');
+    }
+    if (priceRange.total !== (await Service.countDocuments({ ...liveFilter, basePrice: { $gte: 40, $lte: 80 } }))) {
+      throw new Error('Price range count mismatch');
+    }
+    const knownAreas = await Service.distinct('serviceArea', liveFilter);
+    const areaQuery = knownAreas.map((area) => `area=${encodeURIComponent(area)}`).join('&');
+    const resAreas = await fetch(`${host}/api/services?${areaQuery}&area=Atlantis&limit=${MAX_PAGE_SIZE}`);
+    const areaResult = await resAreas.json();
+    if (areaResult.appliedFilters.areas.includes('Atlantis') || areaResult.appliedFilters.areas.length !== knownAreas.length) {
+      throw new Error('Area filter must keep known areas and ignore unknown ones');
+    }
+    for (const option of DURATION_OPTIONS) {
+      const resDuration = await fetch(`${host}/api/services?duration=${option.value}&limit=${MAX_PAGE_SIZE}`);
+      const durationResult = await resDuration.json();
+      const expected = await Service.countDocuments({ ...liveFilter, durationMaxHours: option.mongo });
+      if (durationResult.total !== expected) throw new Error(`Duration filter ${option.value} count mismatch`);
+    }
+    for (const option of RATING_OPTIONS) {
+      const resRating = await fetch(`${host}/api/services?minRating=${option.value}&limit=${MAX_PAGE_SIZE}`);
+      const ratingResult = await resRating.json();
+      if (ratingResult.services.some((item) => item.reviewCount < 1 || item.averageRating < option.min)) {
+        throw new Error(`Rating filter ${option.value} returned a lower rated service`);
+      }
+    }
+    const filterData = await (await fetch(`${host}/api/services/filters`)).json();
+    const liveServices = await Service.find(liveFilter).select('basePrice').lean();
+    const prices = liveServices.map((item) => item.basePrice);
+    if (filterData.priceRange.min !== Math.min(...prices) || filterData.priceRange.max !== Math.max(...prices)) {
+      throw new Error('Price range bounds mismatch');
+    }
+    if (filterData.areas.length !== knownAreas.length || filterData.areas.some((area) => !area.label || area.label.includes(','))) {
+      throw new Error('Area options mismatch');
+    }
+    if (filterData.durations.reduce((sum, option) => sum + option.serviceCount, 0) !== liveServices.length) {
+      throw new Error('Duration option counts must cover every service');
+    }
+    process.stdout.write('27. Price, Area, Duration & Rating Filters: PASSED\n');
+
     await Payment.deleteOne({ stripeSessionId: testSessionId });
     await Booking.deleteOne({ _id: testBookingId });
-    process.stdout.write('27. Test Clean Up: PASSED\n');
+    await refreshServiceRating(targetService._id);
+    process.stdout.write('28. Test Clean Up: PASSED\n');
 
     process.stdout.write('====================================================\n');
-    process.stdout.write('ALL 27 INTEGRATION TEST SUITES PASSED (100% SUCCESS)\n');
+    process.stdout.write('ALL 28 INTEGRATION TEST SUITES PASSED (100% SUCCESS)\n');
     process.stdout.write('====================================================\n');
 
     server.close();

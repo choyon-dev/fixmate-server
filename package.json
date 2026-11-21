@@ -7,7 +7,8 @@
     "start": "node index.js",
     "dev": "nodemon index.js",
     "seed": "node scripts/seed.js",
-    "test": "node tests/api.test.js"
+    "test": "node tests/api.test.js",
+    "sync:stats": "node scripts/syncServiceStats.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

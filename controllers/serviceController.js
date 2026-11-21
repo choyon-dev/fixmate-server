@@ -2,77 +2,35 @@ const mongoose = require('mongoose');
 const Service = require('../models/Service');
 const Booking = require('../models/Booking');
 const User = require('../models/User');
-const { parseServiceQuery } = require('../utils/serviceQuery');
+const { parseServiceQuery, PUBLIC_SERVICE_FILTER } = require('../utils/serviceQuery');
+const { areaLabel } = require('../utils/serviceStats');
 const { SERVICE_CATEGORIES } = require('../constants/categories');
 const { SERVICE_MODES } = require('../constants/serviceModes');
-const { SORT_OPTIONS, DEFAULT_SORT, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, MAX_SEARCH_LENGTH } = require('../constants/serviceQuery');
+const {
+  SORT_OPTIONS,
+  DURATION_OPTIONS,
+  RATING_OPTIONS,
+  DEFAULT_SORT,
+  DEFAULT_PAGE_SIZE,
+  MAX_PAGE_SIZE,
+  MAX_SEARCH_LENGTH
+} = require('../constants/serviceQuery');
 const { verifyToken: decodeJwt } = require('../utils/jwt');
 
-const getServiceRatingStats = async (serviceId) => {
-  const result = await Booking.aggregate([
-    {
-      $match: {
-        serviceId: new mongoose.Types.ObjectId(serviceId),
-        paymentStatus: 'paid',
-        'review.rating': { $exists: true, $ne: null }
-      }
-    },
-    {
-      $group: {
-        _id: '$serviceId',
-        averageRating: { $avg: '$review.rating' },
-        reviewCount: { $sum: 1 }
-      }
-    }
-  ]);
-
-  if (result.length > 0) {
-    return {
-      averageRating: Number(result[0].averageRating.toFixed(1)),
-      reviewCount: result[0].reviewCount
-    };
-  }
-  return { averageRating: 0, reviewCount: 0 };
-};
-
-const getRatingStatsMap = async (serviceIds) => {
-  if (serviceIds.length === 0) return new Map();
-  const rows = await Booking.aggregate([
-    {
-      $match: {
-        serviceId: { $in: serviceIds.map((id) => new mongoose.Types.ObjectId(id)) },
-        paymentStatus: 'paid',
-        'review.rating': { $exists: true, $ne: null }
-      }
-    },
-    { $group: { _id: '$serviceId', averageRating: { $avg: '$review.rating' }, reviewCount: { $sum: 1 } } }
-  ]);
-  return new Map(
-    rows.map((row) => [String(row._id), { averageRating: Number(row.averageRating.toFixed(1)), reviewCount: row.reviewCount }])
-  );
-};
-
-const withRatings = async (services) => {
-  const stats = await getRatingStatsMap(services.map((service) => service._id));
-  return services.map((service) => ({
-    ...service,
-    ...(stats.get(String(service._id)) || { averageRating: 0, reviewCount: 0 })
-  }));
-};
+const publicAreas = () => Service.distinct('serviceArea', PUBLIC_SERVICE_FILTER);
 
 const getAllServices = async (req, res) => {
   try {
-    const { filter, sort, page, limit, applied } = parseServiceQuery(req.query);
+    const knownAreas = await publicAreas();
+    const { filter, sort, page, limit, applied } = parseServiceQuery(req.query, knownAreas);
 
     const total = await Service.countDocuments(filter);
     const totalPages = Math.max(1, Math.ceil(total / limit));
-    const rawServices = await Service.find(filter)
+    const services = await Service.find(filter)
       .sort(sort)
       .skip((page - 1) * limit)
       .limit(limit)
       .lean();
-
-    const services = await withRatings(rawServices);
 
     return res.status(200).json({
       success: true,
@@ -88,28 +46,61 @@ const getAllServices = async (req, res) => {
   }
 };
 
+const bucketCounters = () => {
+  const durationCounters = DURATION_OPTIONS.map((option) => [
+    option.value,
+    {
+      $sum: {
+        $cond: [
+          {
+            $and: Object.entries(option.mongo).map(([operator, bound]) => ({
+              [operator]: [{ $ifNull: ['$durationMaxHours', -1] }, bound]
+            }))
+          },
+          1,
+          0
+        ]
+      }
+    }
+  ]);
+  const ratingCounters = RATING_OPTIONS.map((option) => [
+    `rating_${option.value}`,
+    { $sum: { $cond: [{ $and: [{ $gt: ['$reviewCount', 0] }, { $gte: ['$averageRating', option.min] }] }, 1, 0] } }
+  ]);
+  return Object.fromEntries([...durationCounters, ...ratingCounters]);
+};
+
+const countBy = (rows) => new Map(rows.map((row) => [row._id, row.count]));
+
 const getServiceFilters = async (req, res) => {
   try {
-    const counts = await Service.aggregate([
-      { $match: { approvalStatus: 'approved', isAvailable: true } },
+    const [facets] = await Service.aggregate([
+      { $match: PUBLIC_SERVICE_FILTER },
       {
         $facet: {
           byCategory: [{ $group: { _id: '$category', count: { $sum: 1 } } }],
-          byMode: [{ $group: { _id: '$serviceMode', count: { $sum: 1 } } }]
+          byMode: [{ $group: { _id: '$serviceMode', count: { $sum: 1 } } }],
+          byArea: [{ $group: { _id: '$serviceArea', count: { $sum: 1 } } }, { $sort: { _id: 1 } }],
+          price: [{ $group: { _id: null, min: { $min: '$basePrice' }, max: { $max: '$basePrice' } } }],
+          buckets: [{ $group: { _id: null, ...bucketCounters() } }]
         }
       }
     ]);
-    const categoryCounts = new Map(counts[0].byCategory.map((row) => [row._id, row.count]));
-    const modeCounts = new Map(counts[0].byMode.map((row) => [row._id, row.count]));
+
+    const categoryCounts = countBy(facets.byCategory);
+    const modeCounts = countBy(facets.byMode);
+    const bucketCounts = facets.buckets[0] || {};
+    const price = facets.price[0] || { min: 0, max: 0 };
 
     res.set('Cache-Control', 'public, max-age=300');
     return res.status(200).json({
       success: true,
-      categories: SERVICE_CATEGORIES.map((category) => ({
-        ...category,
-        serviceCount: categoryCounts.get(category.value) || 0
-      })),
+      categories: SERVICE_CATEGORIES.map((category) => ({ ...category, serviceCount: categoryCounts.get(category.value) || 0 })),
       serviceModes: SERVICE_MODES.map((mode) => ({ ...mode, serviceCount: modeCounts.get(mode.value) || 0 })),
+      areas: facets.byArea.map((row) => ({ value: row._id, label: areaLabel(row._id), serviceCount: row.count })),
+      durations: DURATION_OPTIONS.map(({ value, label }) => ({ value, label, serviceCount: bucketCounts[value] || 0 })),
+      ratings: RATING_OPTIONS.map(({ value, label, min }) => ({ value, label, min, serviceCount: bucketCounts[`rating_${value}`] || 0 })),
+      priceRange: { min: price.min, max: price.max },
       sortOptions: SORT_OPTIONS.map(({ value, label }) => ({ value, label })),
       defaultSort: DEFAULT_SORT,
       pageSize: DEFAULT_PAGE_SIZE,
@@ -123,16 +114,7 @@ const getServiceFilters = async (req, res) => {
 
 const getFeaturedServices = async (req, res) => {
   try {
-    const rawServices = await Service.find({
-      approvalStatus: 'approved',
-      isAvailable: true
-    })
-      .sort({ createdAt: -1 })
-      .limit(6)
-      .lean();
-
-    const services = await withRatings(rawServices);
-
+    const services = await Service.find(PUBLIC_SERVICE_FILTER).sort({ createdAt: -1 }).limit(6).lean();
     return res.status(200).json({ success: true, count: services.length, services });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to fetch featured services' });
@@ -168,10 +150,9 @@ const getServiceById = async (req, res) => {
       }
     }
 
-    const [stats, technicianUser] = await Promise.all([
-      getServiceRatingStats(service._id),
-      User.findOne({ email: service.technicianEmail, role: 'technician' }).select('name image area bio').lean()
-    ]);
+    const technicianUser = await User.findOne({ email: service.technicianEmail, role: 'technician' })
+      .select('name image area bio')
+      .lean();
 
     const technician = technicianUser
       ? {
@@ -186,9 +167,7 @@ const getServiceById = async (req, res) => {
       success: true,
       service: {
         ...service,
-        technician,
-        averageRating: stats.averageRating,
-        reviewCount: stats.reviewCount
+        technician
       }
     });
   } catch (err) {

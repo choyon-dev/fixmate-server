@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { refreshServiceRating } = require('../utils/serviceStats');
 const Booking = require('../models/Booking');
 const Service = require('../models/Service');
 const Payment = require('../models/Payment');
@@ -263,6 +264,7 @@ const submitReview = async (req, res) => {
     };
 
     await booking.save();
+    await refreshServiceRating(booking.serviceId);
 
     return res.status(200).json({
       success: true,
