@@ -151,18 +151,25 @@ const getServiceById = async (req, res) => {
       }
     }
 
-    const technicianUser = await User.findOne({ email: service.technicianEmail, role: 'technician' })
-      .select('name image area bio')
-      .lean();
+    const [technicianUser, completedJobs] = await Promise.all([
+      User.findOne({ email: service.technicianEmail, role: 'technician' })
+        .select('name image area bio')
+        .lean(),
+      Booking.countDocuments({
+        technicianEmail: service.technicianEmail,
+        status: { $in: ['completed', 'paid'] }
+      })
+    ]);
 
     const technician = technicianUser
       ? {
           name: technicianUser.name,
           image: technicianUser.image || '',
           area: technicianUser.area || '',
-          bio: technicianUser.bio || ''
+          bio: technicianUser.bio || '',
+          completedJobs: completedJobs || 0
         }
-      : { name: service.technicianName, image: '', area: '', bio: '' };
+      : { name: service.technicianName, image: '', area: '', bio: '', completedJobs: 0 };
 
     return res.status(200).json({
       success: true,
