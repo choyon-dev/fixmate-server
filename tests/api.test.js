@@ -61,6 +61,11 @@ const runSuite = async () => {
     if (custData.user.role !== 'customer') throw new Error('Customer role mismatch');
     process.stdout.write('3. Customer Authentication & Role Check: PASSED\n');
 
+    const resAnonymousMe = await fetch(`${host}/api/auth/me`);
+    const anonymousMe = await resAnonymousMe.json();
+    if (resAnonymousMe.status !== 200 || anonymousMe.user !== null) throw new Error('Signed out visitors must get an empty session, not an error');
+    const resBadTokenMe = await fetch(`${host}/api/auth/me`, { headers: { Cookie: 'token=not-a-real-token' } });
+    if (resBadTokenMe.status !== 401) throw new Error('An invalid session token must be rejected');
     const resMe = await fetch(`${host}/api/auth/me`, {
       headers: { Cookie: custCookie }
     });

@@ -134,7 +134,7 @@ const me = async (req, res) => {
   try {
     const token = req.cookies?.token || req.headers.authorization?.replace('Bearer ', '');
     if (!token) {
-      return res.status(401).json({ error: 'Not authenticated' });
+      return res.status(200).json({ success: true, user: null });
     }
 
     const decoded = verifyToken(token);
