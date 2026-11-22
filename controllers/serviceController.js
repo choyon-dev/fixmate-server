@@ -123,11 +123,12 @@ const getFeaturedServices = async (req, res) => {
 
 const getServiceById = async (req, res) => {
   try {
-    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-      return res.status(404).json({ error: 'Service not found' });
-    }
+    const identifier = req.params.id;
+    const query = mongoose.Types.ObjectId.isValid(identifier)
+      ? { $or: [{ _id: identifier }, { slug: identifier }] }
+      : { slug: identifier };
 
-    const service = await Service.findById(req.params.id).lean();
+    const service = await Service.findOne(query).lean();
     if (!service) {
       return res.status(404).json({ error: 'Service not found' });
     }
@@ -177,9 +178,15 @@ const getServiceById = async (req, res) => {
 
 const getServiceReviews = async (req, res) => {
   try {
-    const serviceId = req.params.id;
-    if (!mongoose.Types.ObjectId.isValid(serviceId)) {
-      return res.status(400).json({ error: 'Invalid service identifier' });
+    const identifier = req.params.id;
+    let serviceId = identifier;
+
+    if (!mongoose.Types.ObjectId.isValid(identifier)) {
+      const targetService = await Service.findOne({ slug: identifier }).select('_id').lean();
+      if (!targetService) {
+        return res.status(404).json({ error: 'Service not found' });
+      }
+      serviceId = targetService._id;
     }
 
     const bookings = await Booking.find({

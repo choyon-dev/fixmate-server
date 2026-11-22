@@ -11,6 +11,7 @@ const Booking = require('../models/Booking');
 const Payment = require('../models/Payment');
 const { addCatalogExtras } = require('./data/catalogExtras');
 const { syncAllServiceStats } = require('../utils/serviceStats');
+const { slugify } = require('../utils/slug');
 
 const seedData = async () => {
   try {
@@ -485,6 +486,13 @@ const seedData = async () => {
       log: (line) => process.stdout.write(line)
     });
     await syncAllServiceStats();
+    const allServices = await Service.find({});
+    for (const s of allServices) {
+      if (!s.slug) {
+        s.slug = slugify(s.title);
+        await s.save();
+      }
+    }
 
     process.stdout.write(`Database seed completed successfully:
   - Users: ${users.length} (1 Admin, 2 Technicians, 1 Customer)

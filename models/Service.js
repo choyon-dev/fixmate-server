@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const { SERVICE_CATEGORY_VALUES } = require('../constants/categories');
 const { SERVICE_MODE_VALUES } = require('../constants/serviceModes');
 const { parseDurationText } = require('../utils/serviceStats');
+const { slugify } = require('../utils/slug');
 
 const serviceSchema = new mongoose.Schema(
   {
@@ -9,6 +10,12 @@ const serviceSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true
+    },
+    slug: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      index: true
     },
     category: {
       type: String,
@@ -94,6 +101,9 @@ serviceSchema.pre('validate', function deriveDurationHours() {
     const parsed = parseDurationText(this.estimatedDuration);
     this.durationMinHours = parsed ? parsed.durationMinHours : null;
     this.durationMaxHours = parsed ? parsed.durationMaxHours : null;
+  }
+  if (!this.slug || this.isModified('title')) {
+    this.slug = slugify(this.title);
   }
 });
 
