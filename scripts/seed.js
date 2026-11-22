@@ -11,6 +11,7 @@ const Booking = require('../models/Booking');
 const Payment = require('../models/Payment');
 const { addCatalogExtras } = require('./data/catalogExtras');
 const { syncAllServiceStats } = require('../utils/serviceStats');
+const { runMigrations } = require('../utils/migrations');
 const { slugify } = require('../utils/slug');
 
 const seedData = async () => {
@@ -486,6 +487,7 @@ const seedData = async () => {
       log: (line) => process.stdout.write(line)
     });
     await syncAllServiceStats();
+    await runMigrations({ force: true });
     const allServices = await Service.find({});
     for (const s of allServices) {
       if (!s.slug) {

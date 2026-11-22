@@ -12,10 +12,13 @@ const serviceRoutes = require('./routes/serviceRoutes');
 const bookingRoutes = require('./routes/bookingRoutes');
 const paymentRoutes = require('./routes/paymentRoutes');
 const { handleWebhook } = require('./controllers/paymentController');
+const { runMigrations } = require('./utils/migrations');
 const { verifyToken: decodeJwt } = require('./utils/jwt');
 const adminRoutes = require('./routes/adminRoutes');
 const userRoutes = require('./routes/userRoutes');
 const statsRoutes = require('./routes/statsRoutes');
+const categoryRoutes = require('./routes/categoryRoutes');
+const technicianRoutes = require('./routes/technicianRoutes');
 
 const User = require('./models/User');
 const Service = require('./models/Service');
@@ -58,7 +61,7 @@ app.use(
   })
 );
 
-const PUBLIC_READ_PATH = /^\/(services|stats\/public|health)(\/|$)/;
+const PUBLIC_READ_PATH = /^\/(services|categories|technicians|stats\/public|health)(\/|$)/;
 const isTestRun = () => process.env.NODE_ENV === 'test';
 
 const requesterKey = (req) => {
@@ -112,6 +115,8 @@ app.use('/api/payments', paymentRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/stats', statsRoutes);
+app.use('/api/categories', categoryRoutes);
+app.use('/api/technicians', technicianRoutes);
 
 app.get('/', (req, res) => {
   res.status(200).json({
@@ -191,11 +196,19 @@ app.use((err, req, res, next) => {
 });
 
 if (process.env.NODE_ENV !== 'test') {
-  connectDB().then(() => {
-    app.listen(PORT, '0.0.0.0', () => {
-      process.stdout.write(`FixMate API server running on port ${PORT}\n`);
+  connectDB()
+    .then(() =>
+      runMigrations()
+        .then((applied) => {
+          if (applied.length) process.stdout.write(`Applied migrations: ${applied.join(', ')}\n`);
+        })
+        .catch((err) => process.stderr.write(`Migrations failed: ${err.message}\n`))
+    )
+    .then(() => {
+      app.listen(PORT, '0.0.0.0', () => {
+        process.stdout.write(`FixMate API server running on port ${PORT}\n`);
+      });
     });
-  });
 }
 
 module.exports = app;

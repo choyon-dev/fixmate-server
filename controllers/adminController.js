@@ -3,6 +3,7 @@ const User = require('../models/User');
 const Service = require('../models/Service');
 const Booking = require('../models/Booking');
 const Payment = require('../models/Payment');
+const { ensureTechnicianSlug } = require('../utils/technicians');
 
 const getUsers = async (req, res) => {
   try {
@@ -38,6 +39,29 @@ const getUsers = async (req, res) => {
   }
 };
 
+const updateTechnicianVerification = async (req, res) => {
+  try {
+    if (typeof req.body.verified !== 'boolean') {
+      return res.status(400).json({ error: 'Send verified as true or false' });
+    }
+    const user = await User.findById(req.params.id);
+    if (!user || user.role !== 'technician') {
+      return res.status(404).json({ error: 'Technician not found' });
+    }
+    user.verification = req.body.verified
+      ? { status: 'verified', verifiedAt: new Date() }
+      : { status: 'unverified', verifiedAt: null };
+    await user.save();
+    return res.status(200).json({
+      success: true,
+      message: req.body.verified ? 'Technician verified' : 'Verification removed',
+      user: { id: user._id, name: user.name, role: user.role, verification: user.verification }
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to update verification' });
+  }
+};
+
 const updateUserRole = async (req, res) => {
   try {
     const { role } = req.body;
@@ -58,6 +82,7 @@ const updateUserRole = async (req, res) => {
 
     user.role = role;
     await user.save();
+    await ensureTechnicianSlug(user);
 
     return res.status(200).json({
       success: true,
@@ -263,6 +288,7 @@ const getAllPaymentsForAdmin = async (req, res) => {
 };
 
 module.exports = {
+  updateTechnicianVerification,
   getUsers,
   updateUserRole,
   getAllServicesForAdmin,

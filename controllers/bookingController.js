@@ -5,6 +5,7 @@ const Service = require('../models/Service');
 const Payment = require('../models/Payment');
 const PDFDocument = require('pdfkit');
 const { maxFinalAmountFor } = require('../constants/booking');
+const { refreshTechnicianRating } = require('../utils/technicians');
 
 const createBooking = async (req, res) => {
   try {
@@ -272,6 +273,7 @@ const submitReview = async (req, res) => {
 
     await booking.save();
     await refreshServiceRating(booking.serviceId);
+    await refreshTechnicianRating(booking.technicianEmail);
 
     return res.status(200).json({
       success: true,

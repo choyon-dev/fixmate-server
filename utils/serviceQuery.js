@@ -1,4 +1,5 @@
-const { SERVICE_CATEGORY_VALUES } = require('../constants/categories');
+const { resolveCategory } = require('../constants/categories');
+const { SERVICE_AREA_VALUES } = require('../constants/areas');
 const { SERVICE_MODE_VALUES } = require('../constants/serviceModes');
 const {
   SORT_OPTIONS,
@@ -35,11 +36,10 @@ const toPrice = (value) => {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 };
 
-const parseServiceQuery = (rawQuery, knownAreas = []) => {
+const parseServiceQuery = (rawQuery) => {
   const search = firstString(rawQuery.search).slice(0, MAX_SEARCH_LENGTH);
 
-  const rawCategory = firstString(rawQuery.category);
-  const category = SERVICE_CATEGORY_VALUES.includes(rawCategory) ? rawCategory : null;
+  const category = resolveCategory(firstString(rawQuery.category))?.value ?? null;
 
   const rawMode = firstString(rawQuery.serviceMode);
   const serviceMode = SERVICE_MODE_VALUES.includes(rawMode) ? rawMode : null;
@@ -55,7 +55,7 @@ const parseServiceQuery = (rawQuery, knownAreas = []) => {
     [minPrice, maxPrice] = [maxPrice, minPrice];
   }
 
-  const areas = [...new Set(allStrings(rawQuery.area))].filter((area) => knownAreas.includes(area));
+  const areas = [...new Set(allStrings(rawQuery.area))].filter((area) => SERVICE_AREA_VALUES.includes(area));
 
   const durationValues = [...new Set(allStrings(rawQuery.duration))];
   const durations = DURATION_OPTIONS.filter((option) => durationValues.includes(option.value));
@@ -80,7 +80,7 @@ const parseServiceQuery = (rawQuery, knownAreas = []) => {
       }
     });
   }
-  if (areas.length > 0) clauses.push({ serviceArea: { $in: areas } });
+  if (areas.length > 0) clauses.push({ areas: { $in: areas } });
   if (durations.length > 0) {
     clauses.push({ $or: durations.map((option) => ({ durationMaxHours: option.mongo })) });
   }

@@ -45,12 +45,6 @@ const refreshServiceRating = async (serviceId) => {
   return stats;
 };
 
-const areaLabel = (area) => {
-  if (typeof area !== 'string') return '';
-  const lastComma = area.lastIndexOf(',');
-  return lastComma > 0 ? area.slice(0, lastComma).trim() : area.trim();
-};
-
 const syncAllServiceStats = async () => {
   const Service = mongoose.model('Service');
   const services = await Service.find({}).select('_id estimatedDuration');
@@ -64,4 +58,4 @@ const syncAllServiceStats = async () => {
   return { total: services.length, unparsed };
 };
 
-module.exports = { parseDurationText, computeRatingStats, refreshServiceRating, areaLabel, syncAllServiceStats };
+module.exports = { parseDurationText, computeRatingStats, refreshServiceRating, syncAllServiceStats };

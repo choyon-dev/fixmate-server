@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { SERVICE_AREA_VALUES } = require('../constants/areas');
 
 const userSchema = new mongoose.Schema(
   {
@@ -45,6 +46,29 @@ const userSchema = new mongoose.Schema(
     bio: {
       type: String,
       default: ''
+    },
+    slug: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      unique: true,
+      sparse: true
+    },
+    serviceAreas: {
+      type: [{ type: String, enum: [...SERVICE_AREA_VALUES] }],
+      default: []
+    },
+    verification: {
+      status: { type: String, enum: ['unverified', 'verified'], default: 'unverified' },
+      verifiedAt: { type: Date, default: null }
+    },
+    ratingAverage: {
+      type: Number,
+      default: 0
+    },
+    ratingCount: {
+      type: Number,
+      default: 0
     }
   },
   {

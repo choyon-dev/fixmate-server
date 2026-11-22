@@ -3,8 +3,15 @@ const Service = require('../models/Service');
 const Booking = require('../models/Booking');
 const User = require('../models/User');
 const { parseServiceQuery, PUBLIC_SERVICE_FILTER } = require('../utils/serviceQuery');
-const { areaLabel } = require('../utils/serviceStats');
 const { SERVICE_CATEGORIES, findCategory } = require('../constants/categories');
+const { SERVICE_AREAS, normalizeAreas, areaText } = require('../constants/areas');
+const { maxFinalAmountFor } = require('../constants/booking');
+const { attachTechnicians, isVerified, publicService, shortCustomerName } = require('../utils/technicians');
+
+const serviceIdentifierQuery = (identifier) =>
+  mongoose.Types.ObjectId.isValid(identifier)
+    ? { $or: [{ _id: identifier }, { slug: identifier }, { previousSlugs: identifier }] }
+    : { $or: [{ slug: identifier }, { previousSlugs: String(identifier).toLowerCase() }] };
 
 const isPublicImageUrl = (value) => typeof value === 'string' && /^https:\/\/\S+$/.test(value.trim());
 const { SERVICE_MODES } = require('../constants/serviceModes');
@@ -19,12 +26,9 @@ const {
 } = require('../constants/serviceQuery');
 const { verifyToken: decodeJwt } = require('../utils/jwt');
 
-const publicAreas = () => Service.distinct('serviceArea', PUBLIC_SERVICE_FILTER);
-
 const getAllServices = async (req, res) => {
   try {
-    const knownAreas = await publicAreas();
-    const { filter, sort, page, limit, applied } = parseServiceQuery(req.query, knownAreas);
+    const { filter, sort, page, limit, applied } = parseServiceQuery(req.query);
 
     const total = await Service.countDocuments(filter);
     const totalPages = Math.max(1, Math.ceil(total / limit));
@@ -33,6 +37,7 @@ const getAllServices = async (req, res) => {
       .skip((page - 1) * limit)
       .limit(limit)
       .lean();
+    const servicesWithTechnicians = await attachTechnicians(services);
 
     return res.status(200).json({
       success: true,
@@ -41,7 +46,7 @@ const getAllServices = async (req, res) => {
       totalPages,
       currentPage: page,
       appliedFilters: applied,
-      services
+      services: servicesWithTechnicians
     });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to load services' });
@@ -82,7 +87,7 @@ const getServiceFilters = async (req, res) => {
         $facet: {
           byCategory: [{ $group: { _id: '$category', count: { $sum: 1 } } }],
           byMode: [{ $group: { _id: '$serviceMode', count: { $sum: 1 } } }],
-          byArea: [{ $group: { _id: '$serviceArea', count: { $sum: 1 } } }, { $sort: { _id: 1 } }],
+          byArea: [{ $unwind: '$areas' }, { $group: { _id: '$areas', count: { $sum: 1 } } }],
           price: [{ $group: { _id: null, min: { $min: '$basePrice' }, max: { $max: '$basePrice' } } }],
           buckets: [{ $group: { _id: null, ...bucketCounters() } }]
         }
@@ -91,6 +96,7 @@ const getServiceFilters = async (req, res) => {
 
     const categoryCounts = countBy(facets.byCategory);
     const modeCounts = countBy(facets.byMode);
+    const areaCounts = countBy(facets.byArea);
     const bucketCounts = facets.buckets[0] || {};
     const price = facets.price[0] || { min: 0, max: 0 };
 
@@ -99,7 +105,7 @@ const getServiceFilters = async (req, res) => {
       success: true,
       categories: SERVICE_CATEGORIES.map((category) => ({ ...category, serviceCount: categoryCounts.get(category.value) || 0 })),
       serviceModes: SERVICE_MODES.map((mode) => ({ ...mode, serviceCount: modeCounts.get(mode.value) || 0 })),
-      areas: facets.byArea.map((row) => ({ value: row._id, label: areaLabel(row._id), serviceCount: row.count })),
+      areas: SERVICE_AREAS.map((area) => ({ ...area, serviceCount: areaCounts.get(area.value) || 0 })),
       durations: DURATION_OPTIONS.map(({ value, label }) => ({ value, label, serviceCount: bucketCounts[value] || 0 })),
       ratings: RATING_OPTIONS.map(({ value, label, min }) => ({ value, label, min, serviceCount: bucketCounts[`rating_${value}`] || 0 })),
       priceRange: { min: price.min, max: price.max },
@@ -116,7 +122,7 @@ const getServiceFilters = async (req, res) => {
 
 const getFeaturedServices = async (req, res) => {
   try {
-    const services = await Service.find(PUBLIC_SERVICE_FILTER).sort({ createdAt: -1 }).limit(6).lean();
+    const services = await attachTechnicians(await Service.find(PUBLIC_SERVICE_FILTER).sort({ createdAt: -1 }).limit(6).lean());
     return res.status(200).json({ success: true, count: services.length, services });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to fetch featured services' });
@@ -126,9 +132,7 @@ const getFeaturedServices = async (req, res) => {
 const getServiceById = async (req, res) => {
   try {
     const identifier = req.params.id;
-    const query = mongoose.Types.ObjectId.isValid(identifier)
-      ? { $or: [{ _id: identifier }, { slug: identifier }] }
-      : { slug: identifier };
+    const query = serviceIdentifierQuery(identifier);
 
     const service = await Service.findOne(query).lean();
     if (!service) {
@@ -155,7 +159,7 @@ const getServiceById = async (req, res) => {
 
     const [technicianUser, completedJobs] = await Promise.all([
       User.findOne({ email: service.technicianEmail, role: 'technician' })
-        .select('name image area bio')
+        .select('name image area bio slug verification ratingAverage ratingCount createdAt')
         .lean(),
       Booking.countDocuments({
         technicianEmail: service.technicianEmail,
@@ -169,14 +173,20 @@ const getServiceById = async (req, res) => {
           image: technicianUser.image || '',
           area: technicianUser.area || '',
           bio: technicianUser.bio || '',
-          completedJobs: completedJobs || 0
+          completedJobs: completedJobs || 0,
+          slug: technicianUser.slug || null,
+          verified: isVerified(technicianUser),
+          averageRating: technicianUser.ratingAverage || 0,
+          reviewCount: technicianUser.ratingCount || 0,
+          memberSince: technicianUser.createdAt
         }
-      : { name: service.technicianName, image: '', area: '', bio: '', completedJobs: 0 };
+      : { name: service.technicianName, image: '', area: '', bio: '', completedJobs: 0, slug: null, verified: false, averageRating: 0, reviewCount: 0, memberSince: null };
 
     return res.status(200).json({
       success: true,
       service: {
-        ...service,
+        ...publicService(service),
+        maxFinalAmount: maxFinalAmountFor(service.basePrice),
         technician
       }
     });
@@ -191,7 +201,7 @@ const getServiceReviews = async (req, res) => {
     let serviceId = identifier;
 
     if (!mongoose.Types.ObjectId.isValid(identifier)) {
-      const targetService = await Service.findOne({ slug: identifier }).select('_id').lean();
+      const targetService = await Service.findOne(serviceIdentifierQuery(identifier)).select('_id').lean();
       if (!targetService) {
         return res.status(404).json({ error: 'Service not found' });
       }
@@ -203,11 +213,11 @@ const getServiceReviews = async (req, res) => {
       paymentStatus: 'paid',
       'review.rating': { $exists: true, $ne: null }
     })
-      .select('customerName customerEmail review createdAt')
+      .select('customerName review createdAt')
       .sort({ 'review.createdAt': -1 });
 
     const reviews = bookings.map((b) => ({
-      customerName: b.customerName,
+      customerName: shortCustomerName(b.customerName),
       rating: b.review.rating,
       comment: b.review.comment,
       createdAt: b.review.createdAt
@@ -241,7 +251,8 @@ const createService = async (req, res) => {
       basePrice,
       estimatedDuration,
       serviceMode,
-      serviceArea
+      serviceArea,
+      areas
     } = req.body;
 
     if (!title || !category || !description || !basePrice || !estimatedDuration || !serviceMode) {
@@ -257,14 +268,15 @@ const createService = async (req, res) => {
       return res.status(400).json({ error: 'The image must be a public https link' });
     }
 
-    let resolvedArea = typeof serviceArea === 'string' ? serviceArea.trim() : '';
-    if (!resolvedArea) {
-      const technician = await User.findById(req.user.id).select('area').lean();
-      resolvedArea = technician?.area?.trim() || '';
+    let resolvedAreas = normalizeAreas(areas);
+    if (resolvedAreas.length === 0) {
+      const technician = await User.findById(req.user.id).select('serviceAreas').lean();
+      resolvedAreas = normalizeAreas(technician?.serviceAreas);
     }
-    if (!resolvedArea) {
-      return res.status(400).json({ error: 'Add a service area here or in your profile' });
+    if (resolvedAreas.length === 0) {
+      return res.status(400).json({ error: 'Choose at least one service area here or in your profile' });
     }
+    const resolvedAreaText = (typeof serviceArea === 'string' && serviceArea.trim()) || areaText(resolvedAreas);
 
     if (Number(basePrice) <= 0) {
       return res.status(400).json({ error: 'Base price must be greater than zero' });
@@ -278,7 +290,9 @@ const createService = async (req, res) => {
       basePrice: Number(basePrice),
       estimatedDuration,
       serviceMode,
-      serviceArea: resolvedArea,
+      serviceArea: resolvedAreaText,
+      areas: resolvedAreas,
+      technicianId: req.user.id,
       technicianName: req.user.name,
       technicianEmail: req.user.email,
       approvalStatus: 'pending',
@@ -319,6 +333,15 @@ const updateService = async (req, res) => {
 
     if (req.body.image !== undefined && !isPublicImageUrl(req.body.image)) {
       return res.status(400).json({ error: 'The image must be a public https link' });
+    }
+
+    if (req.body.areas !== undefined) {
+      const nextAreas = normalizeAreas(req.body.areas);
+      if (nextAreas.length === 0) {
+        return res.status(400).json({ error: 'Choose at least one service area' });
+      }
+      service.areas = nextAreas;
+      if (req.body.serviceArea === undefined) service.serviceArea = areaText(nextAreas);
     }
 
     allowedUpdates.forEach((field) => {

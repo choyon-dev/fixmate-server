@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const { generateToken, setAuthCookie, clearAuthCookie, verifyToken } = require('../utils/jwt');
+const { ensureTechnicianSlug } = require('../utils/technicians');
 
 const validatePassword = (password) => {
   if (!password || typeof password !== 'string') return false;
@@ -43,6 +44,7 @@ const register = async (req, res) => {
       area: area || '',
       bio: bio || ''
     });
+    await ensureTechnicianSlug(user);
 
     const tokenPayload = {
       id: user._id.toString(),
@@ -154,6 +156,9 @@ const me = async (req, res) => {
         phone: user.phone,
         area: user.area,
         bio: user.bio,
+        slug: user.slug,
+        serviceAreas: user.serviceAreas,
+        verification: user.verification,
         createdAt: user.createdAt
       }
     });

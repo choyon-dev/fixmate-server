@@ -11,6 +11,7 @@ const Booking = require('../models/Booking');
 const Payment = require('../models/Payment');
 const { addCatalogExtras } = require('./data/catalogExtras');
 const { syncAllServiceStats } = require('../utils/serviceStats');
+const { runMigrations } = require('../utils/migrations');
 
 const run = async () => {
   await mongoose.connect(process.env.MONGODB_URI);
@@ -27,6 +28,7 @@ const run = async () => {
   });
 
   const { total } = await syncAllServiceStats();
+  await runMigrations({ force: true });
   process.stdout.write(`Ratings and durations synced for ${total} services\n`);
   await mongoose.disconnect();
 };

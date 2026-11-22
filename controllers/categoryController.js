@@ -1,6 +1,6 @@
 const Service = require('../models/Service');
 const Booking = require('../models/Booking');
-const { SERVICE_CATEGORIES } = require('../constants/categories');
+const { SERVICE_CATEGORIES, findCategoryBySlug } = require('../constants/categories');
 
 const getPublicCategories = async (req, res) => {
   try {
@@ -23,6 +23,26 @@ const getPublicCategories = async (req, res) => {
     return res.status(200).json({ success: true, categories });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to load service categories' });
+  }
+};
+
+const getCategoryBySlug = async (req, res) => {
+  try {
+    const category = findCategoryBySlug(String(req.params.slug || '').toLowerCase());
+    if (!category) {
+      return res.status(404).json({ error: 'Category not found' });
+    }
+    const [entry] = await Service.aggregate([
+      { $match: { approvalStatus: 'approved', isAvailable: true, category: category.value } },
+      { $group: { _id: null, serviceCount: { $sum: 1 }, startingPrice: { $min: '$basePrice' } } }
+    ]);
+    res.set('Cache-Control', 'public, max-age=300');
+    return res.status(200).json({
+      success: true,
+      category: { ...category, serviceCount: entry ? entry.serviceCount : 0, startingPrice: entry ? entry.startingPrice : null }
+    });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to load the category' });
   }
 };
 
@@ -68,4 +88,4 @@ const getAdminCategories = async (req, res) => {
   }
 };
 
-module.exports = { getPublicCategories, getAdminCategories };
+module.exports = { getPublicCategories, getCategoryBySlug, getAdminCategories };

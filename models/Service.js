@@ -2,7 +2,8 @@ const mongoose = require('mongoose');
 const { SERVICE_CATEGORY_VALUES } = require('../constants/categories');
 const { SERVICE_MODE_VALUES } = require('../constants/serviceModes');
 const { parseDurationText } = require('../utils/serviceStats');
-const { slugify } = require('../utils/slug');
+const { uniqueSlug } = require('../utils/slug');
+const { SERVICE_AREA_VALUES } = require('../constants/areas');
 
 const serviceSchema = new mongoose.Schema(
   {
@@ -15,6 +16,12 @@ const serviceSchema = new mongoose.Schema(
       type: String,
       trim: true,
       lowercase: true,
+      unique: true,
+      sparse: true
+    },
+    previousSlugs: {
+      type: [String],
+      default: [],
       index: true
     },
     category: {
@@ -68,6 +75,16 @@ const serviceSchema = new mongoose.Schema(
       type: String,
       required: true
     },
+    areas: {
+      type: [{ type: String, enum: [...SERVICE_AREA_VALUES] }],
+      default: [],
+      index: true
+    },
+    technicianId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      index: true
+    },
     technicianName: {
       type: String,
       required: true
@@ -102,9 +119,16 @@ serviceSchema.pre('validate', function deriveDurationHours() {
     this.durationMinHours = parsed ? parsed.durationMinHours : null;
     this.durationMaxHours = parsed ? parsed.durationMaxHours : null;
   }
-  if (!this.slug || this.isModified('title')) {
-    this.slug = slugify(this.title);
+});
+
+serviceSchema.pre('validate', async function assignUniqueSlug() {
+  if (this.slug && !this.isModified('title')) return;
+  const next = await uniqueSlug(this.constructor, this.title, { excludeId: this._id, fallback: 'service' });
+  if (this.slug && this.slug !== next && !this.previousSlugs.includes(this.slug)) {
+    this.previousSlugs.push(this.slug);
   }
+  this.previousSlugs = this.previousSlugs.filter((slug) => slug !== next);
+  this.slug = next;
 });
 
 serviceSchema.index({ title: 'text', description: 'text', serviceArea: 'text' });
