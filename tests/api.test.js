@@ -218,12 +218,48 @@ const runSuite = async () => {
     const testSessionId = sessionData.sessionId;
     process.stdout.write('14. Stripe Checkout Session Generation: PASSED\n');
 
-    const resVerifyPayment = await fetch(`${host}/api/payments/verify?session_id=${testSessionId}`, {
+    const resUnpaidVerify = await fetch(`${host}/api/payments/verify?session_id=${testSessionId}`, {
       headers: { Cookie: custCookie }
     });
-    if (resVerifyPayment.status !== 200) throw new Error('Payment verification failed');
-    const verifyData = await resVerifyPayment.json();
-    if (verifyData.payment.paymentStatus !== 'paid') throw new Error('Payment status was not marked paid');
+    if (resUnpaidVerify.status !== 400) throw new Error('An unpaid Stripe session must not verify');
+
+    const resForgedVerify = await fetch(`${host}/api/payments/verify?session_id=cs_mock_1_${testBookingId}`, {
+      headers: { Cookie: custCookie }
+    });
+    if (resForgedVerify.status !== 400) throw new Error('A forged session id must not verify');
+
+    const paidEvent = JSON.stringify({
+      id: 'evt_test_fixmate',
+      type: 'checkout.session.completed',
+      data: {
+        object: {
+          id: testSessionId,
+          payment_status: 'paid',
+          payment_intent: `pi_test_${testBookingId}`,
+          currency: 'usd',
+          metadata: { bookingId: String(testBookingId) }
+        }
+      }
+    });
+    const resUnsignedWebhook = await fetch(`${host}/api/payments/webhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: paidEvent
+    });
+    if (resUnsignedWebhook.status !== 400) throw new Error('An unsigned webhook must be rejected');
+
+    const stripeSignature = require('stripe')(process.env.STRIPE_SECRET_KEY).webhooks.generateTestHeaderString({
+      payload: paidEvent,
+      secret: process.env.STRIPE_WEBHOOK_SECRET
+    });
+    const resSignedWebhook = await fetch(`${host}/api/payments/webhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Stripe-Signature': stripeSignature },
+      body: paidEvent
+    });
+    if (resSignedWebhook.status !== 200) throw new Error('A signed webhook must be accepted');
+    const paidBooking = await Booking.findById(testBookingId);
+    if (paidBooking.paymentStatus !== 'paid') throw new Error('Payment status was not marked paid');
 
     const resVerifyIdempotent = await fetch(`${host}/api/payments/verify?session_id=${testSessionId}`, {
       headers: { Cookie: custCookie }
@@ -250,7 +286,7 @@ const runSuite = async () => {
     const serviceDetail = (await resServiceDetail.json()).service;
     const detailTechnician = serviceDetail.technician;
     if (!detailTechnician || !detailTechnician.name) throw new Error('Service detail is missing the technician profile');
-    if (Object.keys(detailTechnician).sort().join(',') !== 'area,bio,image,name') {
+    if (Object.keys(detailTechnician).sort().join(',') !== 'area,bio,completedJobs,image,name') {
       throw new Error('Service detail technician profile exposes unexpected fields');
     }
     const resMissingService = await fetch(`${host}/api/services/000000000000000000000000`);

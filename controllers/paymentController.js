@@ -3,8 +3,31 @@ const Booking = require('../models/Booking');
 const Payment = require('../models/Payment');
 
 const getStripeInstance = () => {
-  const secretKey = process.env.STRIPE_SECRET_KEY || 'sk_test_placeholder_fixmate';
+  const secretKey = process.env.STRIPE_SECRET_KEY;
+  if (!secretKey) throw new Error('STRIPE_SECRET_KEY is not set');
   return require('stripe')(secretKey);
+};
+
+const recordPayment = async (booking, { sessionId, transactionId, currency, changedBy }) => {
+  const payment = await Payment.create({
+    bookingId: booking._id,
+    serviceTitle: booking.serviceTitle,
+    customerName: booking.customerName,
+    customerEmail: booking.customerEmail,
+    technicianName: booking.technicianName,
+    technicianEmail: booking.technicianEmail,
+    amount: booking.finalAmount,
+    currency: currency || 'usd',
+    transactionId,
+    stripeSessionId: sessionId,
+    paymentStatus: 'paid',
+    paidAt: new Date()
+  });
+
+  booking.paymentStatus = 'paid';
+  booking.statusHistory.push({ status: 'paid', changedAt: new Date(), changedBy });
+  await booking.save();
+  return payment;
 };
 
 const createCheckoutSession = async (req, res) => {
@@ -64,13 +87,8 @@ const createCheckoutSession = async (req, res) => {
           serviceTitle: booking.serviceTitle
         }
       });
-    } catch {
-      const mockSessionId = `cs_mock_${Date.now()}_${booking._id}`;
-      return res.status(200).json({
-        success: true,
-        url: `${process.env.CLIENT_URL || 'http://localhost:3000'}/payment/success?session_id=${mockSessionId}`,
-        sessionId: mockSessionId
-      });
+    } catch (stripeErr) {
+      return res.status(502).json({ error: stripeErr.message || 'Payment provider is unavailable' });
     }
 
     return res.status(200).json({
@@ -100,27 +118,15 @@ const verifyPayment = async (req, res) => {
       });
     }
 
-    let bookingId;
-    let transactionId = `txn_${Date.now()}`;
-    let isPaid = false;
-
-    if (sessionId.startsWith('cs_mock_')) {
-      const parts = sessionId.split('_');
-      bookingId = parts[parts.length - 1];
-      isPaid = true;
-    } else {
-      try {
-        const stripe = getStripeInstance();
-        const session = await stripe.checkout.sessions.retrieve(sessionId);
-        if (session.payment_status === 'paid') {
-          isPaid = true;
-          bookingId = session.metadata?.bookingId;
-          transactionId = session.payment_intent || transactionId;
-        }
-      } catch (stripeErr) {
-        return res.status(400).json({ error: stripeErr.message || 'Failed to retrieve Stripe session' });
-      }
+    let session;
+    try {
+      session = await getStripeInstance().checkout.sessions.retrieve(sessionId);
+    } catch (stripeErr) {
+      return res.status(400).json({ error: stripeErr.message || 'Failed to retrieve Stripe session' });
     }
+
+    const isPaid = session.payment_status === 'paid';
+    const bookingId = session.metadata?.bookingId;
 
     if (!isPaid || !bookingId || !mongoose.Types.ObjectId.isValid(bookingId)) {
       return res.status(400).json({ error: 'Session is not paid or missing booking metadata' });
@@ -135,28 +141,17 @@ const verifyPayment = async (req, res) => {
       return res.status(403).json({ error: 'Forbidden: You do not own this booking' });
     }
 
-    const payment = await Payment.create({
-      bookingId: booking._id,
-      serviceTitle: booking.serviceTitle,
-      customerName: booking.customerName,
-      customerEmail: booking.customerEmail,
-      technicianName: booking.technicianName,
-      technicianEmail: booking.technicianEmail,
-      amount: booking.finalAmount,
-      currency: 'usd',
-      transactionId,
-      stripeSessionId: sessionId,
-      paymentStatus: 'paid',
-      paidAt: new Date()
-    });
+    if (booking.paymentStatus === 'paid') {
+      const payment = await Payment.findOne({ bookingId: booking._id, paymentStatus: 'paid' });
+      return res.status(200).json({ success: true, alreadyProcessed: true, payment });
+    }
 
-    booking.paymentStatus = 'paid';
-    booking.statusHistory.push({
-      status: 'paid',
-      changedAt: new Date(),
+    const payment = await recordPayment(booking, {
+      sessionId,
+      transactionId: session.payment_intent || `pi_${sessionId}`,
+      currency: session.currency,
       changedBy: req.user.email
     });
-    await booking.save();
 
     return res.status(200).json({
       success: true,
@@ -169,25 +164,21 @@ const verifyPayment = async (req, res) => {
 };
 
 const handleWebhook = async (req, res) => {
-  let event = req.body;
   const signature = req.headers['stripe-signature'];
   const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
 
-  if (signature && webhookSecret && !webhookSecret.startsWith('whsec_mock')) {
-    try {
-      const stripe = getStripeInstance();
-      event = stripe.webhooks.constructEvent(req.body, signature, webhookSecret);
-    } catch (err) {
-      return res.status(400).json({ error: `Webhook signature verification failed: ${err.message}` });
-    }
+  if (!webhookSecret) {
+    return res.status(503).json({ error: 'Webhook is not configured' });
+  }
+  if (!signature || !Buffer.isBuffer(req.body)) {
+    return res.status(400).json({ error: 'Missing Stripe signature' });
   }
 
-  if (typeof event === 'string') {
-    try {
-      event = JSON.parse(event);
-    } catch {
-      return res.status(400).json({ error: 'Invalid webhook payload JSON' });
-    }
+  let event;
+  try {
+    event = getStripeInstance().webhooks.constructEvent(req.body, signature, webhookSecret);
+  } catch (err) {
+    return res.status(400).json({ error: `Webhook signature verification failed: ${err.message}` });
   }
 
   if (event.type === 'checkout.session.completed') {
@@ -201,31 +192,15 @@ const handleWebhook = async (req, res) => {
       }
 
       const bookingId = session.metadata?.bookingId;
-      if (bookingId && mongoose.Types.ObjectId.isValid(bookingId)) {
+      if (session.payment_status === 'paid' && bookingId && mongoose.Types.ObjectId.isValid(bookingId)) {
         const booking = await Booking.findById(bookingId);
-        if (booking && booking.paymentStatus !== 'paid') {
-          await Payment.create({
-            bookingId: booking._id,
-            serviceTitle: booking.serviceTitle,
-            customerName: booking.customerName,
-            customerEmail: booking.customerEmail,
-            technicianName: booking.technicianName,
-            technicianEmail: booking.technicianEmail,
-            amount: booking.finalAmount,
-            currency: session.currency || 'usd',
+        if (booking && booking.status === 'completed' && booking.paymentStatus !== 'paid') {
+          await recordPayment(booking, {
+            sessionId,
             transactionId: session.payment_intent || `pi_${sessionId}`,
-            stripeSessionId: sessionId,
-            paymentStatus: 'paid',
-            paidAt: new Date()
-          });
-
-          booking.paymentStatus = 'paid';
-          booking.statusHistory.push({
-            status: 'paid',
-            changedAt: new Date(),
+            currency: session.currency,
             changedBy: 'stripe_webhook'
           });
-          await booking.save();
         }
       }
     } catch (err) {
