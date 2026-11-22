@@ -4,6 +4,7 @@ const Booking = require('../models/Booking');
 const Service = require('../models/Service');
 const Payment = require('../models/Payment');
 const PDFDocument = require('pdfkit');
+const { maxFinalAmountFor } = require('../constants/booking');
 
 const createBooking = async (req, res) => {
   try {
@@ -202,9 +203,15 @@ const updateBookingStatus = async (req, res) => {
     } else if (currentStatus === 'accepted' && nextStatus === 'in-progress') {
       isValidTransition = true;
     } else if (currentStatus === 'in-progress' && nextStatus === 'completed') {
-      if (finalAmount === undefined || Number(finalAmount) <= 0) {
+      if (finalAmount === undefined || !Number.isFinite(Number(finalAmount)) || Number(finalAmount) <= 0) {
         return res.status(400).json({
           error: 'A positive final amount is required when completing a job'
+        });
+      }
+      const maxFinalAmount = maxFinalAmountFor(booking.basePrice);
+      if (Number(finalAmount) > maxFinalAmount) {
+        return res.status(400).json({
+          error: `The final amount can be at most $${maxFinalAmount} for this service`
         });
       }
       booking.finalAmount = Number(finalAmount);

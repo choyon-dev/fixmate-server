@@ -8,6 +8,7 @@ dotenv.config({ path: path.resolve(__dirname, '../.env') });
 const app = require('../index');
 const Service = require('../models/Service');
 const Booking = require('../models/Booking');
+const User = require('../models/User');
 const Payment = require('../models/Payment');
 const { SERVICE_CATEGORY_VALUES } = require('../constants/categories');
 const { SERVICE_MODE_VALUES } = require('../constants/serviceModes');
@@ -194,13 +195,25 @@ const runSuite = async () => {
       throw new Error('Completing job without final amount was not blocked');
     }
 
+    const resCompleteOverCap = await fetch(`${host}/api/bookings/${testBookingId}/status`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: techCookie
+      },
+      body: JSON.stringify({ status: 'completed', finalAmount: targetService.basePrice * 3 + 1 })
+    });
+    if (resCompleteOverCap.status !== 400) {
+      throw new Error('A final amount above the allowed maximum was not blocked');
+    }
+
     const resComplete = await fetch(`${host}/api/bookings/${testBookingId}/status`, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
         Cookie: techCookie
       },
-      body: JSON.stringify({ status: 'completed', finalAmount: 85 })
+      body: JSON.stringify({ status: 'completed', finalAmount: Math.round(targetService.basePrice * 1.5) })
     });
     if (resComplete.status !== 200) throw new Error('Completing job failed');
     process.stdout.write('13. Challenge 3 — Server-Enforced Job Status Pipeline: PASSED\n');
@@ -315,7 +328,29 @@ const runSuite = async () => {
       body: JSON.stringify({ role: 'customer' })
     });
     if (resSelfDemote.status !== 400) throw new Error('Admin self-demotion was not blocked');
-    process.stdout.write('17. Admin Analytics & Self-Demotion Safety: PASSED\n');
+    const tempEmail = `temp.tech.${Date.now()}@fixmate.test`;
+    const resTempRegister = await fetch(`${host}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Temp Technician', email: tempEmail, password: 'Temp@123456', role: 'technician' })
+    });
+    if (resTempRegister.status !== 201 && resTempRegister.status !== 200) throw new Error('Temporary technician registration failed');
+    const tempCookie = resTempRegister.headers.get('set-cookie')?.split(';')[0];
+    const tempUser = await User.findOne({ email: tempEmail });
+    const resTempBefore = await fetch(`${host}/api/services/my`, { headers: { Cookie: tempCookie } });
+    if (resTempBefore.status !== 200) throw new Error('Temporary technician could not reach technician routes');
+    const resDemote = await fetch(`${host}/api/admin/users/${tempUser._id}/role`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ role: 'customer' })
+    });
+    if (resDemote.status !== 200) throw new Error('Admin could not change the temporary user role');
+    const resTempAfter = await fetch(`${host}/api/services/my`, { headers: { Cookie: tempCookie } });
+    if (resTempAfter.status !== 403) throw new Error('A demoted user kept technician access with an old token');
+    await User.deleteOne({ _id: tempUser._id });
+    const resTempDeleted = await fetch(`${host}/api/users/profile`, { headers: { Cookie: tempCookie } });
+    if (resTempDeleted.status !== 401) throw new Error('A deleted user kept access with an old token');
+    process.stdout.write('17. Admin Analytics, Self-Demotion Safety & Live Role Checks: PASSED\n');
 
     const resProfile = await fetch(`${host}/api/users/profile`, {
       method: 'PATCH',

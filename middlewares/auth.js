@@ -1,17 +1,28 @@
 const { verifyToken: decodeJwt } = require('../utils/jwt');
+const User = require('../models/User');
 
-const verifyToken = (req, res, next) => {
+const verifyToken = async (req, res, next) => {
+  const token = req.cookies?.token || req.headers.authorization?.replace('Bearer ', '');
+  if (!token) {
+    return res.status(401).json({ error: 'Authentication required' });
+  }
+
+  let decoded;
   try {
-    const token = req.cookies?.token || req.headers.authorization?.replace('Bearer ', '');
-    if (!token) {
-      return res.status(401).json({ error: 'Authentication required' });
-    }
-
-    const decoded = decodeJwt(token);
-    req.user = decoded;
-    next();
+    decoded = decodeJwt(token);
   } catch {
     return res.status(401).json({ error: 'Invalid or expired authentication token' });
+  }
+
+  try {
+    const user = await User.findById(decoded.id).select('email role name').lean();
+    if (!user) {
+      return res.status(401).json({ error: 'This account no longer exists' });
+    }
+    req.user = { id: user._id.toString(), email: user.email, role: user.role, name: user.name };
+    return next();
+  } catch (err) {
+    return next(err);
   }
 };
 

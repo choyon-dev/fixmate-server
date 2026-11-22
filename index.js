@@ -24,6 +24,7 @@ const Payment = require('./models/Payment');
 dotenv.config();
 
 const app = express();
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 5000;
 
 app.use(
@@ -56,12 +57,14 @@ app.use(
   })
 );
 
+const PUBLIC_READ_PATH = /^\/(services|stats\/public|health)(\/|$)/;
+
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 300,
   standardHeaders: true,
   legacyHeaders: false,
-  skip: () => process.env.NODE_ENV === 'test',
+  skip: (req) => process.env.NODE_ENV === 'test' || (req.method === 'GET' && PUBLIC_READ_PATH.test(req.path)),
   message: { error: 'Too many requests from this IP, please try again after 15 minutes' }
 });
 

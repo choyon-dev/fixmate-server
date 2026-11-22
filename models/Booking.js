@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { maxFinalAmountFor } = require('../constants/booking');
 
 const statusHistorySchema = new mongoose.Schema(
   {
@@ -126,9 +127,15 @@ const bookingSchema = new mongoose.Schema(
     }
   },
   {
-    timestamps: true
+    timestamps: true,
+    toJSON: { virtuals: true },
+    toObject: { virtuals: true }
   }
 );
+
+bookingSchema.virtual('maxFinalAmount').get(function () {
+  return maxFinalAmountFor(this.basePrice);
+});
 
 bookingSchema.index({ customerEmail: 1, serviceId: 1, status: 1 });
 
