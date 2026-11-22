@@ -9,6 +9,8 @@ const User = require('../models/User');
 const Service = require('../models/Service');
 const Booking = require('../models/Booking');
 const Payment = require('../models/Payment');
+const { addCatalogExtras } = require('./data/catalogExtras');
+const { syncAllServiceStats } = require('../utils/serviceStats');
 
 const seedData = async () => {
   try {
@@ -472,6 +474,17 @@ const seedData = async () => {
       paymentStatus: 'paid',
       paidAt: new Date(Date.now() - 7200000)
     });
+
+    await addCatalogExtras({
+      User,
+      Service,
+      Booking,
+      Payment,
+      techPassword,
+      custPassword,
+      log: (line) => process.stdout.write(line)
+    });
+    await syncAllServiceStats();
 
     process.stdout.write(`Database seed completed successfully:
   - Users: ${users.length} (1 Admin, 2 Technicians, 1 Customer)

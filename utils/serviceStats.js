@@ -51,4 +51,17 @@ const areaLabel = (area) => {
   return lastComma > 0 ? area.slice(0, lastComma).trim() : area.trim();
 };
 
-module.exports = { parseDurationText, computeRatingStats, refreshServiceRating, areaLabel };
+const syncAllServiceStats = async () => {
+  const Service = mongoose.model('Service');
+  const services = await Service.find({}).select('_id estimatedDuration');
+  let unparsed = 0;
+  for (const service of services) {
+    const duration = parseDurationText(service.estimatedDuration);
+    if (!duration) unparsed += 1;
+    await Service.updateOne({ _id: service._id }, { $set: duration || { durationMinHours: null, durationMaxHours: null } });
+    await refreshServiceRating(service._id);
+  }
+  return { total: services.length, unparsed };
+};
+
+module.exports = { parseDurationText, computeRatingStats, refreshServiceRating, areaLabel, syncAllServiceStats };
