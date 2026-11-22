@@ -167,7 +167,7 @@ app.use((err, req, res, next) => {
 
 if (process.env.NODE_ENV !== 'test') {
   connectDB().then(() => {
-    app.listen(PORT, () => {
+    app.listen(PORT, '0.0.0.0', () => {
       process.stdout.write(`FixMate API server running on port ${PORT}\n`);
     });
   });
