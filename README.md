@@ -75,6 +75,23 @@ High-performance RESTful API server for the FixMate repair marketplace, powered 
 
 ```bash
 npm install
-npm run seed   # Seeds initial database collections
-npm start      # Starts server on port 5000
+npm run seed          # Wipes and reseeds every collection
+npm run seed:catalog  # Adds the extra services, technician and reviewed jobs
+npm start             # Starts server on port 5000
+npm test              # Runs the integration suites against MONGODB_URI
 ```
+
+`npm run seed` and `npm test` write to whatever database `MONGODB_URI` points at. Locally, always use a separate database name (for example `fixmate_dev`), never the production one.
+
+## 4. Environment Variables
+
+| Variable | Purpose |
+| :--- | :--- |
+| `MONGODB_URI` | MongoDB connection string. Use a separate database for local work. |
+| `JWT_SECRET` | Signs the session token kept in the HttpOnly `token` cookie. |
+| `CLIENT_URL` | The site origin, used for CORS and Stripe return links. |
+| `STRIPE_SECRET_KEY` | Required. Checkout returns an error when it is missing. |
+| `STRIPE_WEBHOOK_SECRET` | Signing secret of the Stripe webhook pointed at `/api/payments/webhook`. Unsigned webhook calls are rejected, and the webhook answers 503 when this is not set. |
+| `NODE_ENV` | `production` makes the session cookie `Secure`. |
+
+Rules enforced by the API: roles are read from the database on every request, a technician can bill at most three times the starting price, new services wait for admin approval, and service images must be public `https` links (a category photo is used when none is given).
