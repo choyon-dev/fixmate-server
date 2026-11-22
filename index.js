@@ -3,7 +3,7 @@ const cors = require('cors');
 const cookieParser = require('cookie-parser');
 const dotenv = require('dotenv');
 const helmet = require('helmet');
-const rateLimit = require('express-rate-limit');
+const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const mongoose = require('mongoose');
 
 const connectDB = require('./config/db');
@@ -12,6 +12,7 @@ const serviceRoutes = require('./routes/serviceRoutes');
 const bookingRoutes = require('./routes/bookingRoutes');
 const paymentRoutes = require('./routes/paymentRoutes');
 const { handleWebhook } = require('./controllers/paymentController');
+const { verifyToken: decodeJwt } = require('./utils/jwt');
 const adminRoutes = require('./routes/adminRoutes');
 const userRoutes = require('./routes/userRoutes');
 const statsRoutes = require('./routes/statsRoutes');
@@ -58,33 +59,51 @@ app.use(
 );
 
 const PUBLIC_READ_PATH = /^\/(services|stats\/public|health)(\/|$)/;
+const isTestRun = () => process.env.NODE_ENV === 'test';
+
+const requesterKey = (req) => {
+  const token = req.cookies?.token || req.headers.authorization?.replace('Bearer ', '');
+  if (token) {
+    try {
+      return `user:${decodeJwt(token).id}`;
+    } catch {
+      return `ip:${ipKeyGenerator(req.ip)}`;
+    }
+  }
+  return `ip:${ipKeyGenerator(req.ip)}`;
+};
 
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 300,
+  limit: 300,
   standardHeaders: true,
   legacyHeaders: false,
-  skip: (req) => process.env.NODE_ENV === 'test' || (req.method === 'GET' && PUBLIC_READ_PATH.test(req.path)),
-  message: { error: 'Too many requests from this IP, please try again after 15 minutes' }
+  keyGenerator: requesterKey,
+  skip: (req) => isTestRun() || (req.method === 'GET' && PUBLIC_READ_PATH.test(req.path)),
+  message: { error: 'Too many requests, please try again in 15 minutes' }
 });
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 20,
+  limit: 20,
   standardHeaders: true,
   legacyHeaders: false,
-  skip: () => process.env.NODE_ENV === 'test',
-  message: { error: 'Too many authentication attempts, please try again after 15 minutes' }
+  keyGenerator: (req) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    return email ? `email:${email}` : `ip:${ipKeyGenerator(req.ip)}`;
+  },
+  skip: isTestRun,
+  message: { error: 'Too many sign in attempts for this account, please try again in 15 minutes' }
 });
-
-app.use('/api', apiLimiter);
-app.use('/api/auth/login', authLimiter);
-app.use('/api/auth/register', authLimiter);
 
 app.post('/api/payments/webhook', express.raw({ type: 'application/json' }), handleWebhook);
 
 app.use(express.json());
 app.use(cookieParser());
+
+app.use('/api', apiLimiter);
+app.use('/api/auth/login', authLimiter);
+app.use('/api/auth/register', authLimiter);
 
 app.use('/api/auth', authRoutes);
 app.use('/api/services', serviceRoutes);

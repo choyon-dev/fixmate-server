@@ -35,6 +35,8 @@ const runSuite = async () => {
     const adminCookie = resAdminLogin.headers.get('set-cookie')?.split(';')[0];
     const adminData = await resAdminLogin.json();
     if (adminData.user.role !== 'admin') throw new Error('Admin role mismatch');
+    if ('token' in adminData) throw new Error('The sign in response must not expose the token to page scripts');
+    if (!/HttpOnly/i.test(resAdminLogin.headers.get('set-cookie') || '')) throw new Error('The session cookie must be HttpOnly');
     process.stdout.write('1. Admin Authentication & Role Check: PASSED\n');
 
     const resTechLogin = await fetch(`${host}/api/auth/login`, {
