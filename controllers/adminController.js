@@ -4,6 +4,7 @@ const Service = require('../models/Service');
 const Booking = require('../models/Booking');
 const Payment = require('../models/Payment');
 const { ensureTechnicianSlug } = require('../utils/technicians');
+const Report = require('../models/Report');
 
 const getUsers = async (req, res) => {
   try {
@@ -172,7 +173,9 @@ const getAdminStats = async (req, res) => {
       pendingServices,
       totalServices,
       totalBookings,
-      revenueResult
+      revenueResult,
+      openReports,
+      verifiedTechnicians
     ] = await Promise.all([
       User.countDocuments(),
       User.countDocuments({ role: 'technician' }),
@@ -180,7 +183,9 @@ const getAdminStats = async (req, res) => {
       Service.countDocuments({ approvalStatus: 'pending' }),
       Service.countDocuments(),
       Booking.countDocuments(),
-      Payment.aggregate([{ $group: { _id: null, total: { $sum: '$amount' } } }])
+      Payment.aggregate([{ $group: { _id: null, total: { $sum: '$amount' } } }]),
+      Report.countDocuments({ status: 'open' }),
+      User.countDocuments({ role: 'technician', 'verification.status': 'verified' })
     ]);
 
     const totalRevenue = revenueResult.length > 0 ? revenueResult[0].total : 0;
@@ -194,7 +199,9 @@ const getAdminStats = async (req, res) => {
         pendingServices,
         totalServices,
         totalBookings,
-        totalRevenue
+        totalRevenue,
+        openReports,
+        verifiedTechnicians
       }
     });
   } catch (err) {

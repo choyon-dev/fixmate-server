@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const Booking = require('../models/Booking');
 const Payment = require('../models/Payment');
+const { notify } = require('../utils/notifications');
 
 const getStripeInstance = () => {
   const secretKey = process.env.STRIPE_SECRET_KEY;
@@ -27,6 +28,13 @@ const recordPayment = async (booking, { sessionId, transactionId, currency, chan
   booking.paymentStatus = 'paid';
   booking.statusHistory.push({ status: 'paid', changedAt: new Date(), changedBy });
   await booking.save();
+  await notify({
+    to: booking.technicianEmail,
+    type: 'booking-paid',
+    title: 'Payment received',
+    body: `${booking.customerName} paid $${booking.finalAmount} for ${booking.serviceTitle}.`,
+    link: '/dashboard/technician/requests'
+  });
   return payment;
 };
 

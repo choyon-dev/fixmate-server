@@ -19,6 +19,9 @@ const userRoutes = require('./routes/userRoutes');
 const statsRoutes = require('./routes/statsRoutes');
 const categoryRoutes = require('./routes/categoryRoutes');
 const technicianRoutes = require('./routes/technicianRoutes');
+const notificationRoutes = require('./routes/notificationRoutes');
+const reportRoutes = require('./routes/reportRoutes');
+const areaRoutes = require('./routes/areaRoutes');
 
 const User = require('./models/User');
 const Service = require('./models/Service');
@@ -61,7 +64,7 @@ app.use(
   })
 );
 
-const PUBLIC_READ_PATH = /^\/(services|categories|technicians|stats\/public|health)(\/|$)/;
+const PUBLIC_READ_PATH = /^\/(services|categories|technicians|areas|reports\/options|stats\/public|health)(\/|$)/;
 const isTestRun = () => process.env.NODE_ENV === 'test';
 
 const requesterKey = (req) => {
@@ -117,6 +120,9 @@ app.use('/api/users', userRoutes);
 app.use('/api/stats', statsRoutes);
 app.use('/api/categories', categoryRoutes);
 app.use('/api/technicians', technicianRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/reports', reportRoutes);
+app.use('/api/areas', areaRoutes);
 
 app.get('/', (req, res) => {
   res.status(200).json({

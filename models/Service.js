@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { SERVICE_CATEGORY_VALUES } = require('../constants/categories');
+const { findCategory } = require('../utils/categoryStore');
 const { SERVICE_MODE_VALUES } = require('../constants/serviceModes');
 const { parseDurationText } = require('../utils/serviceStats');
 const { uniqueSlug } = require('../utils/slug');
@@ -27,7 +27,7 @@ const serviceSchema = new mongoose.Schema(
     category: {
       type: String,
       required: true,
-      enum: [...SERVICE_CATEGORY_VALUES],
+      validate: { validator: (value) => Boolean(findCategory(value)), message: 'Unknown service category' },
       index: true
     },
     description: {

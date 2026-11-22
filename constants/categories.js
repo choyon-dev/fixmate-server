@@ -8,12 +8,29 @@ const SERVICE_CATEGORIES = Object.freeze([
   { value: 'Electrical', slug: 'electrical', description: 'Wiring, sockets, lights, breakers and fittings around the home.', label: 'Electrical', icon: 'plug-zap', defaultImage: 'https://images.unsplash.com/photo-1621905252507-b35492cc74b4?auto=format&fit=crop&w=800&q=80' }
 ]);
 
-const SERVICE_CATEGORY_VALUES = Object.freeze(SERVICE_CATEGORIES.map((category) => category.value));
+const CATEGORY_ICONS = Object.freeze([
+  'smartphone',
+  'tablet',
+  'laptop',
+  'monitor',
+  'printer',
+  'router',
+  'camera',
+  'watch',
+  'speaker',
+  'gamepad-2',
+  'tv',
+  'air-vent',
+  'fan',
+  'heater',
+  'refrigerator',
+  'washing-machine',
+  'microwave',
+  'cooking-pot',
+  'droplets',
+  'lamp',
+  'plug-zap',
+  'wrench'
+]);
 
-const findCategory = (value) => SERVICE_CATEGORIES.find((category) => category.value === value) || null;
-
-const findCategoryBySlug = (slug) => SERVICE_CATEGORIES.find((category) => category.slug === slug) || null;
-
-const resolveCategory = (valueOrSlug) => findCategory(valueOrSlug) || findCategoryBySlug(valueOrSlug);
-
-module.exports = { SERVICE_CATEGORIES, SERVICE_CATEGORY_VALUES, findCategory, findCategoryBySlug, resolveCategory };
+module.exports = { SERVICE_CATEGORIES, CATEGORY_ICONS };

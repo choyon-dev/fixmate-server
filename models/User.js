@@ -58,6 +58,11 @@ const userSchema = new mongoose.Schema(
       type: [{ type: String, enum: [...SERVICE_AREA_VALUES] }],
       default: []
     },
+    availability: {
+      days: { type: [Number], default: undefined },
+      startHour: { type: Number, default: undefined },
+      endHour: { type: Number, default: undefined }
+    },
     verification: {
       status: { type: String, enum: ['unverified', 'verified'], default: 'unverified' },
       verifiedAt: { type: Date, default: null }

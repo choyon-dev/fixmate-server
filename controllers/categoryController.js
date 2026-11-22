@@ -1,6 +1,9 @@
 const Service = require('../models/Service');
 const Booking = require('../models/Booking');
-const { SERVICE_CATEGORIES, findCategoryBySlug } = require('../constants/categories');
+const { activeCategories, allCategories, findCategoryBySlug, refreshCategories } = require('../utils/categoryStore');
+const Category = require('../models/Category');
+const { CATEGORY_ICONS } = require('../constants/categories');
+const { slugify } = require('../utils/slug');
 
 const getPublicCategories = async (req, res) => {
   try {
@@ -10,7 +13,7 @@ const getPublicCategories = async (req, res) => {
     ]);
     const statsByCategory = new Map(stats.map((entry) => [entry._id, entry]));
 
-    const categories = SERVICE_CATEGORIES.map((category) => {
+    const categories = activeCategories().map((category) => {
       const entry = statsByCategory.get(category.value);
       return {
         ...category,
@@ -29,7 +32,7 @@ const getPublicCategories = async (req, res) => {
 const getCategoryBySlug = async (req, res) => {
   try {
     const category = findCategoryBySlug(String(req.params.slug || '').toLowerCase());
-    if (!category) {
+    if (!category || !category.active) {
       return res.status(404).json({ error: 'Category not found' });
     }
     const [entry] = await Service.aggregate([
@@ -67,7 +70,7 @@ const getAdminCategories = async (req, res) => {
     const servicesByCategory = new Map(serviceStats.map((entry) => [entry._id, entry]));
     const bookingsByCategory = new Map(bookingStats.map((entry) => [entry._id, entry.bookings]));
 
-    const categories = SERVICE_CATEGORIES.map((category) => {
+    const categories = allCategories().map((category) => {
       const entry = servicesByCategory.get(category.value);
       return {
         ...category,
@@ -88,4 +91,91 @@ const getAdminCategories = async (req, res) => {
   }
 };
 
-module.exports = { getPublicCategories, getCategoryBySlug, getAdminCategories };
+const isHttpsUrl = (value) => typeof value === 'string' && /^https:\/\/\S+$/.test(value.trim());
+
+const readCategoryInput = (body, { partial }) => {
+  const input = {};
+  const errors = [];
+  const text = (key, max) => {
+    if (body[key] === undefined) {
+      if (!partial) errors.push(`${key} is required`);
+      return;
+    }
+    const value = String(body[key]).trim();
+    if (!value || value.length > max) errors.push(`${key} must be 1 to ${max} characters`);
+    else input[key] = value;
+  };
+  text('label', 40);
+  text('description', 200);
+  if (body.icon !== undefined || !partial) {
+    if (!CATEGORY_ICONS.includes(body.icon)) errors.push('Choose an icon from the list');
+    else input.icon = body.icon;
+  }
+  if (body.defaultImage !== undefined || !partial) {
+    if (!isHttpsUrl(body.defaultImage)) errors.push('The photo must be a public https link');
+    else input.defaultImage = body.defaultImage.trim();
+  }
+  if (body.order !== undefined) {
+    const order = Number(body.order);
+    if (!Number.isInteger(order) || order < 0) errors.push('Order must be a whole number from 0');
+    else input.order = order;
+  }
+  if (body.active !== undefined) {
+    if (typeof body.active !== 'boolean') errors.push('Active must be true or false');
+    else input.active = body.active;
+  }
+  return { input, errors };
+};
+
+const createCategory = async (req, res) => {
+  try {
+    const { input, errors } = readCategoryInput(req.body, { partial: false });
+    if (errors.length) return res.status(400).json({ error: errors[0], errors });
+    const slug = slugify(input.label);
+    if (!slug) return res.status(400).json({ error: 'The name needs at least one letter or number' });
+    if (await Category.exists({ $or: [{ value: input.label }, { slug }] })) {
+      return res.status(409).json({ error: 'A category with this name already exists' });
+    }
+    const order = input.order ?? (await Category.countDocuments());
+    const category = await Category.create({ ...input, value: input.label, slug, order, active: input.active ?? true });
+    await refreshCategories();
+    return res.status(201).json({ success: true, category });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to create the category' });
+  }
+};
+
+const updateCategory = async (req, res) => {
+  try {
+    const category = await Category.findOne({ slug: String(req.params.slug || '').toLowerCase() });
+    if (!category) return res.status(404).json({ error: 'Category not found' });
+    const { input, errors } = readCategoryInput(req.body, { partial: true });
+    if (errors.length) return res.status(400).json({ error: errors[0], errors });
+    Object.assign(category, input);
+    await category.save();
+    await refreshCategories();
+    return res.status(200).json({ success: true, category });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to update the category' });
+  }
+};
+
+const deleteCategory = async (req, res) => {
+  try {
+    const category = await Category.findOne({ slug: String(req.params.slug || '').toLowerCase() });
+    if (!category) return res.status(404).json({ error: 'Category not found' });
+    const inUse = await Service.countDocuments({ category: category.value });
+    if (inUse > 0) {
+      return res.status(409).json({ error: `${inUse} services use this category. Hide it instead of deleting it.` });
+    }
+    await category.deleteOne();
+    await refreshCategories();
+    return res.status(200).json({ success: true });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to delete the category' });
+  }
+};
+
+const getCategoryIcons = (req, res) => res.status(200).json({ success: true, icons: CATEGORY_ICONS });
+
+module.exports = { getPublicCategories, getCategoryBySlug, getAdminCategories, createCategory, updateCategory, deleteCategory, getCategoryIcons };

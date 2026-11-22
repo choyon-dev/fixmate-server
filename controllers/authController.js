@@ -2,6 +2,7 @@ const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const { generateToken, setAuthCookie, clearAuthCookie, verifyToken } = require('../utils/jwt');
 const { ensureTechnicianSlug } = require('../utils/technicians');
+const { describeAvailability } = require('../constants/availability');
 
 const validatePassword = (password) => {
   if (!password || typeof password !== 'string') return false;
@@ -158,6 +159,7 @@ const me = async (req, res) => {
         bio: user.bio,
         slug: user.slug,
         serviceAreas: user.serviceAreas,
+        availability: describeAvailability(user.availability),
         verification: user.verification,
         createdAt: user.createdAt
       }

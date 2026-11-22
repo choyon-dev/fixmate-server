@@ -6,6 +6,12 @@ const Payment = require('../models/Payment');
 const PDFDocument = require('pdfkit');
 const { maxFinalAmountFor } = require('../constants/booking');
 const { refreshTechnicianRating } = require('../utils/technicians');
+const User = require('../models/User');
+const { describeAvailability } = require('../constants/availability');
+const { notify, notifyBookingStatus } = require('../utils/notifications');
+
+const DHAKA_OFFSET_MS = 6 * 60 * 60 * 1000;
+const dhakaWeekday = (date) => new Date(date.getTime() + DHAKA_OFFSET_MS).getUTCDay();
 
 const createBooking = async (req, res) => {
   try {
@@ -51,6 +57,16 @@ const createBooking = async (req, res) => {
       return res.status(400).json({ error: 'You cannot request your own service' });
     }
 
+    const technician = await User.findOne({ email: service.technicianEmail }).select('availability').lean();
+    const availability = describeAvailability(technician?.availability);
+    if (!availability.days.some((day) => day.value === dhakaWeekday(bookingDate))) {
+      const workingDays = availability.days.map((day) => day.label).join(', ');
+      return res.status(400).json({
+        error: `${service.technicianName} does not work on that day. Pick one of: ${workingDays}.`,
+        workingDays: availability.days.map((day) => day.value)
+      });
+    }
+
     const activeBooking = await Booking.findOne({
       customerEmail: req.user.email,
       serviceId: service._id,
@@ -87,6 +103,14 @@ const createBooking = async (req, res) => {
           changedBy: req.user.email
         }
       ]
+    });
+
+    await notify({
+      to: booking.technicianEmail,
+      type: 'booking-requested',
+      title: 'New repair request',
+      body: `${booking.customerName} requested ${booking.serviceTitle} for ${booking.preferredDate.toDateString()}.`,
+      link: '/dashboard/technician/requests'
     });
 
     return res.status(201).json({
@@ -168,6 +192,13 @@ const cancelBooking = async (req, res) => {
     });
 
     await booking.save();
+    await notify({
+      to: booking.technicianEmail,
+      type: 'booking-cancelled',
+      title: 'A repair request was cancelled',
+      body: `${booking.customerName} cancelled the request for ${booking.serviceTitle}.`,
+      link: '/dashboard/technician/requests'
+    });
 
     return res.status(200).json({
       success: true,
@@ -233,6 +264,7 @@ const updateBookingStatus = async (req, res) => {
     });
 
     await booking.save();
+    await notifyBookingStatus(booking);
 
     return res.status(200).json({
       success: true,
@@ -274,6 +306,13 @@ const submitReview = async (req, res) => {
     await booking.save();
     await refreshServiceRating(booking.serviceId);
     await refreshTechnicianRating(booking.technicianEmail);
+    await notify({
+      to: booking.technicianEmail,
+      type: 'review-received',
+      title: `New ${booking.review.rating} star review`,
+      body: `${booking.customerName} reviewed ${booking.serviceTitle}.`,
+      link: '/dashboard/technician'
+    });
 
     return res.status(200).json({
       success: true,

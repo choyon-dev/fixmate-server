@@ -1,5 +1,6 @@
 const User = require('../models/User');
 const { normalizeAreas, areaText } = require('../constants/areas');
+const { normalizeAvailability, describeAvailability } = require('../constants/availability');
 
 const getProfile = async (req, res) => {
   try {
@@ -34,7 +35,15 @@ const updateProfile = async (req, res) => {
       return res.status(404).json({ error: 'User not found' });
     }
 
-    const { name, phone, area, bio, image, serviceAreas } = req.body;
+    const { name, phone, area, bio, image, serviceAreas, availability } = req.body;
+
+    if (availability !== undefined && user.role === 'technician') {
+      const nextAvailability = normalizeAvailability(availability);
+      if (!nextAvailability) {
+        return res.status(400).json({ error: 'Choose at least one working day and a start time before the end time' });
+      }
+      user.availability = nextAvailability;
+    }
 
     if (name !== undefined && name.trim() !== '') {
       user.name = name.trim();
@@ -75,6 +84,7 @@ const updateProfile = async (req, res) => {
         bio: user.bio,
         slug: user.slug,
         serviceAreas: user.serviceAreas,
+        availability: describeAvailability(user.availability),
         verification: user.verification,
         createdAt: user.createdAt
       }

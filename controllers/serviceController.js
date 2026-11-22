@@ -3,9 +3,10 @@ const Service = require('../models/Service');
 const Booking = require('../models/Booking');
 const User = require('../models/User');
 const { parseServiceQuery, PUBLIC_SERVICE_FILTER } = require('../utils/serviceQuery');
-const { SERVICE_CATEGORIES, findCategory } = require('../constants/categories');
+const { activeCategories, resolveCategory } = require('../utils/categoryStore');
 const { SERVICE_AREAS, normalizeAreas, areaText } = require('../constants/areas');
 const { maxFinalAmountFor } = require('../constants/booking');
+const { WEEKDAYS, HOUR_OPTIONS, describeAvailability } = require('../constants/availability');
 const { attachTechnicians, isVerified, publicService, shortCustomerName } = require('../utils/technicians');
 
 const serviceIdentifierQuery = (identifier) =>
@@ -103,7 +104,7 @@ const getServiceFilters = async (req, res) => {
     res.set('Cache-Control', 'public, max-age=300');
     return res.status(200).json({
       success: true,
-      categories: SERVICE_CATEGORIES.map((category) => ({ ...category, serviceCount: categoryCounts.get(category.value) || 0 })),
+      categories: activeCategories().map((category) => ({ ...category, serviceCount: categoryCounts.get(category.value) || 0 })),
       serviceModes: SERVICE_MODES.map((mode) => ({ ...mode, serviceCount: modeCounts.get(mode.value) || 0 })),
       areas: SERVICE_AREAS.map((area) => ({ ...area, serviceCount: areaCounts.get(area.value) || 0 })),
       durations: DURATION_OPTIONS.map(({ value, label }) => ({ value, label, serviceCount: bucketCounts[value] || 0 })),
@@ -113,7 +114,9 @@ const getServiceFilters = async (req, res) => {
       defaultSort: DEFAULT_SORT,
       pageSize: DEFAULT_PAGE_SIZE,
       maxPageSize: MAX_PAGE_SIZE,
-      maxSearchLength: MAX_SEARCH_LENGTH
+      maxSearchLength: MAX_SEARCH_LENGTH,
+      weekdays: WEEKDAYS,
+      hourOptions: HOUR_OPTIONS
     });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to load service filters' });
@@ -159,7 +162,7 @@ const getServiceById = async (req, res) => {
 
     const [technicianUser, completedJobs] = await Promise.all([
       User.findOne({ email: service.technicianEmail, role: 'technician' })
-        .select('name image area bio slug verification ratingAverage ratingCount createdAt')
+        .select('name image area bio slug verification ratingAverage ratingCount createdAt availability')
         .lean(),
       Booking.countDocuments({
         technicianEmail: service.technicianEmail,
@@ -178,7 +181,8 @@ const getServiceById = async (req, res) => {
           verified: isVerified(technicianUser),
           averageRating: technicianUser.ratingAverage || 0,
           reviewCount: technicianUser.ratingCount || 0,
-          memberSince: technicianUser.createdAt
+          memberSince: technicianUser.createdAt,
+          availability: describeAvailability(technicianUser.availability)
         }
       : { name: service.technicianName, image: '', area: '', bio: '', completedJobs: 0, slug: null, verified: false, averageRating: 0, reviewCount: 0, memberSince: null };
 
@@ -259,7 +263,7 @@ const createService = async (req, res) => {
       return res.status(400).json({ error: 'Title, category, description, price, duration and service mode are required' });
     }
 
-    const categoryOption = findCategory(category);
+    const categoryOption = resolveCategory(category);
     if (!categoryOption) {
       return res.status(400).json({ error: 'Unknown service category' });
     }
@@ -284,7 +288,7 @@ const createService = async (req, res) => {
 
     const service = await Service.create({
       title: title.trim(),
-      category,
+      category: categoryOption.value,
       description: description.trim(),
       image: image ? image.trim() : categoryOption.defaultImage,
       basePrice: Number(basePrice),

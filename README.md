@@ -93,5 +93,6 @@ npm test              # Runs the integration suites against MONGODB_URI
 | `STRIPE_SECRET_KEY` | Required. Checkout returns an error when it is missing. |
 | `STRIPE_WEBHOOK_SECRET` | Signing secret of the Stripe webhook pointed at `/api/payments/webhook`. Unsigned webhook calls are rejected, and the webhook answers 503 when this is not set. |
 | `NODE_ENV` | `production` makes the session cookie `Secure`. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Optional. When set, every in-app notification (new request, status changes, payment, review, report outcome) is also sent by email. Without them, notifications stay in the dashboard bell. |
 
-Rules enforced by the API: roles are read from the database on every request, a technician can bill at most three times the starting price, new services wait for admin approval, and service images must be public `https` links (a category photo is used when none is given).
+Rules enforced by the API: roles are read from the database on every request, bookings must fall on one of the technician's working days, categories are managed by admins and can be hidden but not deleted while services use them, a technician can bill at most three times the starting price, new services wait for admin approval, and service images must be public `https` links (a category photo is used when none is given).

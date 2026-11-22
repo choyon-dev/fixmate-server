@@ -1,4 +1,4 @@
-const { resolveCategory } = require('../constants/categories');
+const { resolveCategory } = require('./categoryStore');
 const { SERVICE_AREA_VALUES } = require('../constants/areas');
 const { SERVICE_MODE_VALUES } = require('../constants/serviceModes');
 const {

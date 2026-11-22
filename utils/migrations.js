@@ -2,9 +2,20 @@ const mongoose = require('mongoose');
 const { slugify } = require('./slug');
 const { areasFromText, areaText } = require('../constants/areas');
 const { ensureTechnicianSlug, refreshTechnicianRating } = require('./technicians');
+const { refreshCategories } = require('./categoryStore');
+const { SERVICE_CATEGORIES } = require('../constants/categories');
+
+require('../models/Category');
 
 const migrationSchema = new mongoose.Schema({ name: { type: String, unique: true }, appliedAt: Date });
 const Migration = mongoose.models.Migration || mongoose.model('Migration', migrationSchema, 'migrations');
+
+const seedCategories = async () => {
+  const Category = mongoose.model('Category');
+  for (const [order, category] of SERVICE_CATEGORIES.entries()) {
+    await Category.updateOne({ value: category.value }, { $setOnInsert: { ...category, order, active: true } }, { upsert: true });
+  }
+};
 
 const uniqueServiceSlugs = async () => {
   const Service = mongoose.model('Service');
@@ -77,6 +88,7 @@ const technicianRatings = async () => {
 };
 
 const MIGRATIONS = [
+  ['categories-v1', seedCategories],
   ['service-unique-slugs-v1', uniqueServiceSlugs],
   ['technician-slugs-v1', technicianSlugs],
   ['service-technician-ids-v1', serviceTechnicianIds],
@@ -92,6 +104,7 @@ const runMigrations = async ({ force = false } = {}) => {
     await Migration.updateOne({ name }, { $set: { appliedAt: new Date() } }, { upsert: true });
     applied.push(name);
   }
+  await refreshCategories();
   await mongoose.model('Service').syncIndexes();
   await mongoose.model('User').syncIndexes();
   return applied;
