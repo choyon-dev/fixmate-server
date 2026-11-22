@@ -10,7 +10,7 @@ const Service = require('../models/Service');
 const Booking = require('../models/Booking');
 const User = require('../models/User');
 const Payment = require('../models/Payment');
-const { SERVICE_CATEGORY_VALUES } = require('../constants/categories');
+const { SERVICE_CATEGORIES, SERVICE_CATEGORY_VALUES } = require('../constants/categories');
 const { SERVICE_MODE_VALUES } = require('../constants/serviceModes');
 const { SORT_OPTIONS, MAX_PAGE_SIZE, MAX_SEARCH_LENGTH, DURATION_OPTIONS, RATING_OPTIONS } = require('../constants/serviceQuery');
 const { refreshServiceRating, parseDurationText } = require('../utils/serviceStats');
@@ -550,13 +550,41 @@ const runSuite = async () => {
     }
     process.stdout.write('27. Price, Area, Duration & Rating Filters: PASSED\n');
 
+    const newServiceBody = {
+      title: 'Test Compressor Check',
+      category: 'AC',
+      serviceMode: 'Home Visit',
+      basePrice: 30,
+      estimatedDuration: '1 hour',
+      description: 'A short compressor health check used only by the integration tests.'
+    };
+    const resBlobImage = await fetch(`${host}/api/services`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: techCookie },
+      body: JSON.stringify({ ...newServiceBody, image: 'blob:http://localhost:3000/abc' })
+    });
+    if (resBlobImage.status !== 400) throw new Error('A blob image link must be rejected');
+    const resDefaults = await fetch(`${host}/api/services`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: techCookie },
+      body: JSON.stringify(newServiceBody)
+    });
+    if (resDefaults.status !== 201) throw new Error(`Creating a service without image and area failed: ${resDefaults.status}`);
+    const createdService = (await resDefaults.json()).service;
+    const acCategory = SERVICE_CATEGORIES.find((category) => category.value === 'AC');
+    if (createdService.image !== acCategory.defaultImage) throw new Error('The category default image was not applied');
+    if (!createdService.serviceArea) throw new Error('The technician profile area was not applied');
+    if (createdService.approvalStatus !== 'pending') throw new Error('New services must wait for approval');
+    await Service.deleteOne({ _id: createdService._id });
+    process.stdout.write('28. Service Creation Defaults & Image Validation: PASSED\n');
+
     await Payment.deleteOne({ stripeSessionId: testSessionId });
     await Booking.deleteOne({ _id: testBookingId });
     await refreshServiceRating(targetService._id);
-    process.stdout.write('28. Test Clean Up: PASSED\n');
+    process.stdout.write('29. Test Clean Up: PASSED\n');
 
     process.stdout.write('====================================================\n');
-    process.stdout.write('ALL 28 INTEGRATION TEST SUITES PASSED (100% SUCCESS)\n');
+    process.stdout.write('ALL 29 INTEGRATION TEST SUITES PASSED (100% SUCCESS)\n');
     process.stdout.write('====================================================\n');
 
     server.close();

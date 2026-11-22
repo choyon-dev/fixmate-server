@@ -4,7 +4,9 @@ const Booking = require('../models/Booking');
 const User = require('../models/User');
 const { parseServiceQuery, PUBLIC_SERVICE_FILTER } = require('../utils/serviceQuery');
 const { areaLabel } = require('../utils/serviceStats');
-const { SERVICE_CATEGORIES } = require('../constants/categories');
+const { SERVICE_CATEGORIES, findCategory } = require('../constants/categories');
+
+const isPublicImageUrl = (value) => typeof value === 'string' && /^https:\/\/\S+$/.test(value.trim());
 const { SERVICE_MODES } = require('../constants/serviceModes');
 const {
   SORT_OPTIONS,
@@ -242,17 +244,26 @@ const createService = async (req, res) => {
       serviceArea
     } = req.body;
 
-    if (
-      !title ||
-      !category ||
-      !description ||
-      !image ||
-      !basePrice ||
-      !estimatedDuration ||
-      !serviceMode ||
-      !serviceArea
-    ) {
-      return res.status(400).json({ error: 'All service fields are required' });
+    if (!title || !category || !description || !basePrice || !estimatedDuration || !serviceMode) {
+      return res.status(400).json({ error: 'Title, category, description, price, duration and service mode are required' });
+    }
+
+    const categoryOption = findCategory(category);
+    if (!categoryOption) {
+      return res.status(400).json({ error: 'Unknown service category' });
+    }
+
+    if (image && !isPublicImageUrl(image)) {
+      return res.status(400).json({ error: 'The image must be a public https link' });
+    }
+
+    let resolvedArea = typeof serviceArea === 'string' ? serviceArea.trim() : '';
+    if (!resolvedArea) {
+      const technician = await User.findById(req.user.id).select('area').lean();
+      resolvedArea = technician?.area?.trim() || '';
+    }
+    if (!resolvedArea) {
+      return res.status(400).json({ error: 'Add a service area here or in your profile' });
     }
 
     if (Number(basePrice) <= 0) {
@@ -263,11 +274,11 @@ const createService = async (req, res) => {
       title: title.trim(),
       category,
       description: description.trim(),
-      image,
+      image: image ? image.trim() : categoryOption.defaultImage,
       basePrice: Number(basePrice),
       estimatedDuration,
       serviceMode,
-      serviceArea: serviceArea.trim(),
+      serviceArea: resolvedArea,
       technicianName: req.user.name,
       technicianEmail: req.user.email,
       approvalStatus: 'pending',
@@ -305,6 +316,10 @@ const updateService = async (req, res) => {
       'serviceMode',
       'serviceArea'
     ];
+
+    if (req.body.image !== undefined && !isPublicImageUrl(req.body.image)) {
+      return res.status(400).json({ error: 'The image must be a public https link' });
+    }
 
     allowedUpdates.forEach((field) => {
       if (req.body[field] !== undefined) {
