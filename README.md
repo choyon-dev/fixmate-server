@@ -2,6 +2,15 @@
 
 High-performance RESTful API server for the FixMate repair marketplace, powered by Express.js and MongoDB Atlas.
 
+* **Live API URL**: `https://fixmate-server-rv88.onrender.com/api`
+* **Health Check**: `https://fixmate-server-rv88.onrender.com/api/health`
+* **Live Frontend**: `https://fixmatelive.netlify.app`
+
+### Test Accounts
+* **Admin**: `admin@fixmate.io` / `Admin@123456`
+* **Technician**: `tech.rahim@fixmate.io` / `Tech@123456`
+* **Customer**: `customer@fixmate.io` / `Cust@123456`
+
 ---
 
 ## 1. API Endpoints Specification
