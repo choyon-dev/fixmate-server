@@ -106,14 +106,18 @@ const readCategoryInput = (body, { partial }) => {
     else input[key] = value;
   };
   text('label', 40);
-  text('description', 200);
+  text('description', 300);
   if (body.icon !== undefined || !partial) {
     if (!CATEGORY_ICONS.includes(body.icon)) errors.push('Choose an icon from the list');
     else input.icon = body.icon;
   }
-  if (body.defaultImage !== undefined || !partial) {
-    if (!isHttpsUrl(body.defaultImage)) errors.push('The photo must be a public https link');
-    else input.defaultImage = body.defaultImage.trim();
+  const img = body.featureImage || body.defaultImage;
+  if (img !== undefined || !partial) {
+    if (!isHttpsUrl(img)) errors.push('The feature photo must be a public https link');
+    else {
+      input.featureImage = img.trim();
+      input.defaultImage = img.trim();
+    }
   }
   if (body.order !== undefined) {
     const order = Number(body.order);

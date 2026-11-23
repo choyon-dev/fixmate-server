@@ -7,7 +7,8 @@ const toPublic = (category, index) => ({
   label: category.label,
   description: category.description,
   icon: category.icon,
-  defaultImage: category.defaultImage,
+  defaultImage: category.defaultImage || category.featureImage,
+  featureImage: category.featureImage || category.defaultImage,
   order: typeof category.order === 'number' ? category.order : index,
   active: category.active !== false
 });
