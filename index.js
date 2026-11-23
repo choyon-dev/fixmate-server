@@ -99,7 +99,8 @@ const authLimiter = rateLimit({
     return email ? `email:${email}` : `ip:${ipKeyGenerator(req.ip)}`;
   },
   skip: isTestRun,
-  message: { error: 'Too many sign in attempts for this account, please try again in 15 minutes' }
+  skipSuccessfulRequests: true,
+  message: { error: 'Too many failed sign in attempts for this account, please try again in 15 minutes' }
 });
 
 app.post('/api/payments/webhook', express.raw({ type: 'application/json' }), handleWebhook);
