@@ -9,6 +9,26 @@ const getStripeInstance = () => {
   return require('stripe')(secretKey);
 };
 
+const getClientBaseUrl = (req) => {
+  const envUrl = (process.env.CLIENT_URL || '').trim();
+  if (envUrl && envUrl !== '/' && (envUrl.startsWith('http://') || envUrl.startsWith('https://'))) {
+    return envUrl.replace(/\/+$/, '');
+  }
+  const origin = req?.headers?.origin || req?.headers?.referer;
+  if (origin) {
+    try {
+      const parsed = new URL(origin);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return `${parsed.protocol}//${parsed.host}`;
+      }
+    } catch {}
+  }
+  if (envUrl && envUrl !== '/' && envUrl.includes('.')) {
+    return `https://${envUrl.replace(/^\/+/, '').replace(/\/+$/, '')}`;
+  }
+  return 'https://fixmatelive.netlify.app';
+};
+
 const recordPayment = async (booking, { sessionId, transactionId, currency, changedBy }) => {
   const payment = await Payment.create({
     bookingId: booking._id,
@@ -69,6 +89,7 @@ const createCheckoutSession = async (req, res) => {
 
     let session;
     try {
+      const baseUrl = getClientBaseUrl(req);
       const stripe = getStripeInstance();
       session = await stripe.checkout.sessions.create({
         payment_method_types: ['card'],
@@ -86,8 +107,8 @@ const createCheckoutSession = async (req, res) => {
             quantity: 1
           }
         ],
-        success_url: `${process.env.CLIENT_URL || 'http://localhost:3000'}/payment/success?session_id={CHECKOUT_SESSION_ID}`,
-        cancel_url: `${process.env.CLIENT_URL || 'http://localhost:3000'}/payment/cancel?booking_id=${booking._id}`,
+        success_url: `${baseUrl}/payment/success?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${baseUrl}/payment/cancel?booking_id=${booking._id}`,
         metadata: {
           bookingId: booking._id.toString(),
           customerEmail: booking.customerEmail,
